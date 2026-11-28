@@ -121,6 +121,21 @@ export default function AlbumDetailScreen() {
   const displayDescription = album?.description?.trim() || 'Nenhuma descrição registrada';
   const isEditValid = editName.trim().length > 0;
 
+  const handleOpenPhoto = useCallback(
+    (photo: Photo) => {
+      router.push({
+        pathname: '/photo/[id]',
+        params: {
+          id: String(photo.id),
+          albumId: String(albumId),
+          albumName: displayAlbumName,
+          ...(patientName ? { patientName } : {}),
+        },
+      });
+    },
+    [albumId, displayAlbumName, patientName, router]
+  );
+
   const handleOpenCamera = () => {
     if (!Number.isFinite(albumId)) {
       Alert.alert('Erro', 'Álbum inválido para captura de foto.');
@@ -344,6 +359,9 @@ export default function AlbumDetailScreen() {
                   {group.items.map((photo) => (
                     <Pressable
                       key={photo.id}
+                      onPress={() => handleOpenPhoto(photo)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Abrir foto"
                       style={({ pressed }) => [
                         styles.photoGridItem,
                         { backgroundColor: theme.text ? `${theme.text}15` : '#f2f2f7' },

@@ -102,6 +102,14 @@ function RootStack() {
         }}
       />
       <Stack.Screen
+        name="photo/[id]"
+        options={{
+          headerShown: false,
+          animation: 'fade',
+          contentStyle: { backgroundColor: '#000000' },
+        }}
+      />
+      <Stack.Screen
         name="album/camera"
         options={{
           headerShown: false,
