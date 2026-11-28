@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -15,12 +15,28 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { Spacing } from '@/constants/theme';
 import type { Photo } from '@/database';
 import { usePhotoRepository } from '@/hooks/use-photos';
 import { eliminarFoto } from '@/services/storage';
+
+const MIN_SCALE = 1;
+const MAX_SCALE = 5;
+const DOUBLE_TAP_SCALE = 2.5;
+
+function clampWorklet(value: number, min: number, max: number) {
+  'worklet';
+  return Math.min(Math.max(value, min), max);
+}
 
 function parseSqliteDate(value: string): Date {
   const normalized = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
@@ -60,6 +76,172 @@ function formatPhotoTimestamp(createdAt: string): string {
   return `${dateLabel} às ${timeLabel}`;
 }
 
+interface ZoomablePhotoSlideProps {
+  uri: string;
+  width: number;
+  height: number;
+  isActive: boolean;
+  onToggleChrome: () => void;
+  onZoomChange: (zoomed: boolean) => void;
+}
+
+function ZoomablePhotoSlide({
+  uri,
+  width,
+  height,
+  isActive,
+  onToggleChrome,
+  onZoomChange,
+}: ZoomablePhotoSlideProps) {
+  const [isZoomed, setIsZoomed] = useState(false);
+
+  const scale = useSharedValue(1);
+  const savedScale = useSharedValue(1);
+  const translateX = useSharedValue(0);
+  const translateY = useSharedValue(0);
+  const savedTranslateX = useSharedValue(0);
+  const savedTranslateY = useSharedValue(0);
+
+  const updateZoomState = useCallback(
+    (zoomed: boolean) => {
+      setIsZoomed(zoomed);
+      onZoomChange(zoomed);
+    },
+    [onZoomChange]
+  );
+
+  useEffect(() => {
+    if (!isActive) {
+      scale.value = 1;
+      savedScale.value = 1;
+      translateX.value = 0;
+      translateY.value = 0;
+      savedTranslateX.value = 0;
+      savedTranslateY.value = 0;
+      setIsZoomed(false);
+    }
+  }, [isActive, savedScale, savedTranslateX, savedTranslateY, scale, translateX, translateY]);
+
+  const gesture = useMemo(() => {
+    const pinch = Gesture.Pinch()
+      .onBegin(() => {
+        savedScale.value = scale.value;
+      })
+      .onUpdate((event) => {
+        scale.value = clampWorklet(savedScale.value * event.scale, MIN_SCALE, MAX_SCALE);
+      })
+      .onEnd(() => {
+        const finalScale = scale.value < 1.05 ? MIN_SCALE : scale.value;
+        scale.value = withTiming(finalScale, { duration: 150 });
+        savedScale.value = finalScale;
+
+        if (finalScale === MIN_SCALE) {
+          translateX.value = withTiming(0, { duration: 150 });
+          translateY.value = withTiming(0, { duration: 150 });
+          savedTranslateX.value = 0;
+          savedTranslateY.value = 0;
+          scheduleOnRN(updateZoomState, false);
+        } else {
+          const maxX = (width * (finalScale - 1)) / 2;
+          const maxY = (height * (finalScale - 1)) / 2;
+          const clampedX = clampWorklet(translateX.value, -maxX, maxX);
+          const clampedY = clampWorklet(translateY.value, -maxY, maxY);
+          translateX.value = withTiming(clampedX, { duration: 150 });
+          translateY.value = withTiming(clampedY, { duration: 150 });
+          savedTranslateX.value = clampedX;
+          savedTranslateY.value = clampedY;
+          scheduleOnRN(updateZoomState, true);
+        }
+      });
+
+    const pan = Gesture.Pan()
+      .enabled(isZoomed)
+      .onBegin(() => {
+        savedTranslateX.value = translateX.value;
+        savedTranslateY.value = translateY.value;
+      })
+      .onUpdate((event) => {
+        const maxX = (width * (scale.value - 1)) / 2;
+        const maxY = (height * (scale.value - 1)) / 2;
+        translateX.value = clampWorklet(
+          savedTranslateX.value + event.translationX,
+          -maxX,
+          maxX
+        );
+        translateY.value = clampWorklet(
+          savedTranslateY.value + event.translationY,
+          -maxY,
+          maxY
+        );
+      })
+      .onEnd(() => {
+        savedTranslateX.value = translateX.value;
+        savedTranslateY.value = translateY.value;
+      });
+
+    const doubleTap = Gesture.Tap()
+      .numberOfTaps(2)
+      .onEnd(() => {
+        const nextScale = scale.value > 1.05 ? MIN_SCALE : DOUBLE_TAP_SCALE;
+        scale.value = withTiming(nextScale, { duration: 180 });
+        savedScale.value = nextScale;
+
+        if (nextScale === MIN_SCALE) {
+          translateX.value = withTiming(0, { duration: 180 });
+          translateY.value = withTiming(0, { duration: 180 });
+          savedTranslateX.value = 0;
+          savedTranslateY.value = 0;
+          scheduleOnRN(updateZoomState, false);
+        } else {
+          scheduleOnRN(updateZoomState, true);
+        }
+      });
+
+    const singleTap = Gesture.Tap()
+      .numberOfTaps(1)
+      .onEnd(() => {
+        scheduleOnRN(onToggleChrome);
+      });
+
+    return Gesture.Simultaneous(pinch, pan, Gesture.Exclusive(doubleTap, singleTap));
+  }, [
+    height,
+    isZoomed,
+    onToggleChrome,
+    savedScale,
+    savedTranslateX,
+    savedTranslateY,
+    scale,
+    translateX,
+    translateY,
+    updateZoomState,
+    width,
+  ]);
+
+  const animatedImageStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: translateX.value },
+      { translateY: translateY.value },
+      { scale: scale.value },
+    ],
+  }));
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <View style={[styles.slide, { width, height }]}>
+        <Animated.View style={[styles.fullImage, animatedImageStyle]}>
+          <Image
+            source={{ uri }}
+            style={styles.fullImage}
+            contentFit="contain"
+            transition={120}
+          />
+        </Animated.View>
+      </View>
+    </GestureDetector>
+  );
+}
+
 export default function PhotoViewerScreen() {
   const { id, albumId: albumIdParam, albumName, patientName } = useLocalSearchParams<{
     id?: string;
@@ -82,6 +264,7 @@ export default function PhotoViewerScreen() {
   const [loading, setLoading] = useState(true);
   const [showChrome, setShowChrome] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isZoomed, setIsZoomed] = useState(false);
 
   const flatListRef = useRef<FlatList<Photo>>(null);
   const currentIndexRef = useRef(0);
@@ -155,6 +338,7 @@ export default function PhotoViewerScreen() {
       if (clamped !== currentIndexRef.current) {
         currentIndexRef.current = clamped;
         setCurrentIndex(clamped);
+        setIsZoomed(false);
       }
     },
     [photos.length, width]
@@ -177,6 +361,7 @@ export default function PhotoViewerScreen() {
   const handleGoToIndex = useCallback(
     (targetIndex: number) => {
       if (targetIndex < 0 || targetIndex >= photos.length) return;
+      setIsZoomed(false);
       currentIndexRef.current = targetIndex;
       setCurrentIndex(targetIndex);
       flatListRef.current?.scrollToIndex({ index: targetIndex, animated: true });
@@ -208,6 +393,7 @@ export default function PhotoViewerScreen() {
       }
 
       const nextIndex = Math.min(currentIndexRef.current, remaining.length - 1);
+      setIsZoomed(false);
       setPhotos(remaining);
       currentIndexRef.current = nextIndex;
       setCurrentIndex(nextIndex);
@@ -244,22 +430,17 @@ export default function PhotoViewerScreen() {
   }, [currentPhoto, handleConfirmDeletePhoto, isDeleting]);
 
   const renderItem = useCallback(
-    ({ item }: { item: Photo }) => (
-      <Pressable
-        onPress={handleToggleChrome}
-        style={[styles.slide, { width, height }]}
-        accessibilityRole="imagebutton"
-        accessibilityLabel="Foto clínica em tela cheia"
-      >
-        <Image
-          source={{ uri: item.uri }}
-          style={styles.fullImage}
-          contentFit="contain"
-          transition={120}
-        />
-      </Pressable>
+    ({ item, index }: { item: Photo; index: number }) => (
+      <ZoomablePhotoSlide
+        uri={item.uri}
+        width={width}
+        height={height}
+        isActive={index === currentIndex}
+        onToggleChrome={handleToggleChrome}
+        onZoomChange={setIsZoomed}
+      />
     ),
-    [handleToggleChrome, height, width]
+    [currentIndex, handleToggleChrome, height, width]
   );
 
   const getItemLayout = useCallback(
@@ -309,6 +490,7 @@ export default function PhotoViewerScreen() {
           renderItem={renderItem}
           horizontal
           pagingEnabled
+          scrollEnabled={!isZoomed}
           showsHorizontalScrollIndicator={false}
           initialScrollIndex={initialIndex}
           getItemLayout={getItemLayout}
@@ -477,6 +659,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#000000',
+    overflow: 'hidden',
   },
   fullImage: {
     width: '100%',

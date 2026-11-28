@@ -231,6 +231,31 @@ export default function AlbumDetailScreen() {
     );
   }, [handleConfirmDeleteSelectedPhotos, isDeletingPhotos, selectedPhotoIds.size]);
 
+  const handleCompareSelectedPhotos = useCallback(() => {
+    if (selectedPhotoIds.size !== 2) return;
+
+    const selected = photos
+      .filter((photo) => selectedPhotoIds.has(photo.id))
+      .sort((a, b) => {
+        const diff = parseSqliteDate(a.createdAt).getTime() - parseSqliteDate(b.createdAt).getTime();
+        return diff !== 0 ? diff : a.id - b.id;
+      });
+
+    if (selected.length !== 2) return;
+
+    setIsSelectionMode(false);
+    setSelectedPhotoIds(new Set());
+
+    router.push({
+      pathname: '/photo/compare',
+      params: {
+        leftId: String(selected[0].id),
+        rightId: String(selected[1].id),
+        albumName: displayAlbumName,
+      },
+    });
+  }, [displayAlbumName, photos, router, selectedPhotoIds]);
+
   const handleOpenCamera = () => {
     if (!Number.isFinite(albumId)) {
       Alert.alert('Erro', 'Álbum inválido para captura de foto.');
@@ -607,39 +632,67 @@ export default function AlbumDetailScreen() {
         >
           <ThemedText type="smallBold" style={styles.selectionBarCount}>
             {selectedCount === 0
-              ? 'Toque nas fotos para selecionar'
+              ? 'Selecione fotos (2 para comparar)'
               : selectedCount === 1
-                ? '1 foto selecionada'
-                : `${selectedCount} fotos selecionadas`}
+                ? '1 selecionada'
+                : `${selectedCount} selecionadas`}
           </ThemedText>
 
-          <Pressable
-            onPress={handleRequestDeleteSelectedPhotos}
-            disabled={selectedCount === 0 || isDeletingPhotos}
-            accessibilityRole="button"
-            accessibilityLabel="Excluir fotos selecionadas"
-            style={({ pressed }) => [
-              styles.selectionDeleteButton,
-              (selectedCount === 0 || isDeletingPhotos) && styles.selectionDeleteButtonDisabled,
-              pressed && selectedCount > 0 && !isDeletingPhotos && styles.buttonPressed,
-            ]}
-          >
-            {isDeletingPhotos ? (
-              <ActivityIndicator size="small" color="#ffffff" />
-            ) : (
-              <>
+          <View style={styles.selectionBarActions}>
+            {selectedCount === 2 && (
+              <Pressable
+                onPress={handleCompareSelectedPhotos}
+                disabled={isDeletingPhotos}
+                accessibilityRole="button"
+                accessibilityLabel="Comparar as 2 fotos selecionadas"
+                style={({ pressed }) => [
+                  styles.selectionCompareButton,
+                  isDeletingPhotos && styles.selectionDeleteButtonDisabled,
+                  pressed && !isDeletingPhotos && styles.buttonPressed,
+                ]}
+              >
                 <SymbolView
-                  name="trash"
+                  name="rectangle.split.2x1"
                   size={16}
                   tintColor="#ffffff"
-                  fallback={<ThemedText style={styles.selectionDeleteIconFallback}>🗑</ThemedText>}
+                  fallback={<ThemedText style={styles.selectionDeleteIconFallback}>◫</ThemedText>}
                 />
                 <ThemedText type="smallBold" style={styles.selectionDeleteText}>
-                  {selectedCount > 0 ? `Excluir (${selectedCount})` : 'Excluir'}
+                  Comparar
                 </ThemedText>
-              </>
+              </Pressable>
             )}
-          </Pressable>
+
+            <Pressable
+              onPress={handleRequestDeleteSelectedPhotos}
+              disabled={selectedCount === 0 || isDeletingPhotos}
+              accessibilityRole="button"
+              accessibilityLabel="Excluir fotos selecionadas"
+              style={({ pressed }) => [
+                styles.selectionDeleteButton,
+                (selectedCount === 0 || isDeletingPhotos) && styles.selectionDeleteButtonDisabled,
+                pressed && selectedCount > 0 && !isDeletingPhotos && styles.buttonPressed,
+              ]}
+            >
+              {isDeletingPhotos ? (
+                <ActivityIndicator size="small" color="#ffffff" />
+              ) : (
+                <>
+                  <SymbolView
+                    name="trash"
+                    size={16}
+                    tintColor="#ffffff"
+                    fallback={
+                      <ThemedText style={styles.selectionDeleteIconFallback}>🗑</ThemedText>
+                    }
+                  />
+                  <ThemedText type="smallBold" style={styles.selectionDeleteText}>
+                    {selectedCount > 0 ? `Excluir (${selectedCount})` : 'Excluir'}
+                  </ThemedText>
+                </>
+              )}
+            </Pressable>
+          </View>
         </View>
       ) : (
         <Fab onPress={handleOpenCamera} accessibilityLabel="Abrir câmera clínica" />
@@ -663,6 +716,31 @@ export default function AlbumDetailScreen() {
               },
             ]}
           >
+            {photos.length >= 2 && (
+              <>
+                <Pressable
+                  onPress={() => handleEnterSelectionMode()}
+                  disabled={isDeletingAlbum}
+                  style={({ pressed }) => [
+                    styles.optionsMenuItem,
+                    pressed && { backgroundColor: `${theme.text}10` },
+                  ]}
+                >
+                  <SymbolView
+                    name="rectangle.split.2x1"
+                    size={18}
+                    tintColor={theme.text}
+                    fallback={<ThemedText style={styles.optionIconFallback}>◫</ThemedText>}
+                  />
+                  <ThemedText type="smallBold" style={styles.editOptionText}>
+                    Comparar Fotos
+                  </ThemedText>
+                </Pressable>
+
+                <View style={[styles.optionsDivider, { backgroundColor: `${theme.text}15` }]} />
+              </>
+            )}
+
             {photos.length > 0 && (
               <>
                 <Pressable
@@ -983,14 +1061,29 @@ const styles = StyleSheet.create({
   },
   selectionBarCount: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 13,
+  },
+  selectionBarActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  selectionCompareButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.one,
+    paddingVertical: 11,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Spacing.two,
+    backgroundColor: '#0a7ea4',
   },
   selectionDeleteButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.one,
-    minWidth: 120,
+    minWidth: 108,
     paddingVertical: 11,
     paddingHorizontal: Spacing.three,
     borderRadius: Spacing.two,
