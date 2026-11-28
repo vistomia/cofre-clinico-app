@@ -79,6 +79,11 @@ export default function AlbumDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [showAll, setShowAll] = useState(false);
 
+  // Seleção múltipla para exclusão de fotos
+  const [isSelectionMode, setIsSelectionMode] = useState(false);
+  const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(new Set());
+  const [isDeletingPhotos, setIsDeletingPhotos] = useState(false);
+
   // Menu de opções (3 pontinhos)
   const [isOptionsVisible, setIsOptionsVisible] = useState(false);
   const [isDeletingAlbum, setIsDeletingAlbum] = useState(false);
@@ -135,6 +140,96 @@ export default function AlbumDetailScreen() {
     },
     [albumId, displayAlbumName, patientName, router]
   );
+
+  const handleEnterSelectionMode = useCallback((initialPhotoId?: number) => {
+    setIsOptionsVisible(false);
+    setIsSelectionMode(true);
+    setSelectedPhotoIds(initialPhotoId !== undefined ? new Set([initialPhotoId]) : new Set());
+  }, []);
+
+  const handleExitSelectionMode = useCallback(() => {
+    if (isDeletingPhotos) return;
+    setIsSelectionMode(false);
+    setSelectedPhotoIds(new Set());
+  }, [isDeletingPhotos]);
+
+  const handleTogglePhotoSelection = useCallback((photoId: number) => {
+    setSelectedPhotoIds((current) => {
+      const next = new Set(current);
+      if (next.has(photoId)) {
+        next.delete(photoId);
+      } else {
+        next.add(photoId);
+      }
+      return next;
+    });
+  }, []);
+
+  const handlePhotoPress = useCallback(
+    (photo: Photo) => {
+      if (isSelectionMode) {
+        handleTogglePhotoSelection(photo.id);
+        return;
+      }
+      handleOpenPhoto(photo);
+    },
+    [handleOpenPhoto, handleTogglePhotoSelection, isSelectionMode]
+  );
+
+  const handlePhotoLongPress = useCallback(
+    (photo: Photo) => {
+      if (!isSelectionMode) {
+        handleEnterSelectionMode(photo.id);
+      } else {
+        handleTogglePhotoSelection(photo.id);
+      }
+    },
+    [handleEnterSelectionMode, handleTogglePhotoSelection, isSelectionMode]
+  );
+
+  const handleConfirmDeleteSelectedPhotos = useCallback(async () => {
+    if (selectedPhotoIds.size === 0 || isDeletingPhotos) return;
+
+    const selectedPhotos = photos.filter((photo) => selectedPhotoIds.has(photo.id));
+    if (selectedPhotos.length === 0) return;
+
+    try {
+      setIsDeletingPhotos(true);
+      await Promise.all(selectedPhotos.map((photo) => photoRepository.delete(photo.id)));
+      await Promise.allSettled(selectedPhotos.map((photo) => eliminarFoto(photo.uri)));
+
+      const deletedIds = new Set(selectedPhotos.map((photo) => photo.id));
+      setPhotos((current) => current.filter((photo) => !deletedIds.has(photo.id)));
+      setSelectedPhotoIds(new Set());
+      setIsSelectionMode(false);
+    } catch (error) {
+      console.error('Erro ao excluir fotos selecionadas:', error);
+      Alert.alert('Erro', 'Não foi possível excluir as fotos selecionadas. Tente novamente.');
+    } finally {
+      setIsDeletingPhotos(false);
+    }
+  }, [isDeletingPhotos, photoRepository, photos, selectedPhotoIds]);
+
+  const handleRequestDeleteSelectedPhotos = useCallback(() => {
+    const count = selectedPhotoIds.size;
+    if (count === 0 || isDeletingPhotos) return;
+
+    const isSingular = count === 1;
+    Alert.alert(
+      isSingular ? 'Excluir Foto' : 'Excluir Fotos',
+      isSingular
+        ? 'Tem certeza que deseja excluir permanentemente a foto selecionada?'
+        : `Tem certeza que deseja excluir permanentemente as ${count} fotos selecionadas?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Excluir',
+          style: 'destructive',
+          onPress: handleConfirmDeleteSelectedPhotos,
+        },
+      ]
+    );
+  }, [handleConfirmDeleteSelectedPhotos, isDeletingPhotos, selectedPhotoIds.size]);
 
   const handleOpenCamera = () => {
     if (!Number.isFinite(albumId)) {
@@ -232,6 +327,25 @@ export default function AlbumDetailScreen() {
   const visiblePhotos = showAll ? photos : photos.slice(0, INITIAL_VISIBLE_COUNT);
   const hasMorePhotos = photos.length > INITIAL_VISIBLE_COUNT;
 
+  const selectedCount = selectedPhotoIds.size;
+  const allVisibleSelected =
+    visiblePhotos.length > 0 && visiblePhotos.every((photo) => selectedPhotoIds.has(photo.id));
+
+  const handleToggleSelectAll = useCallback(() => {
+    if (allVisibleSelected) {
+      setSelectedPhotoIds(new Set());
+    } else {
+      setSelectedPhotoIds(new Set(visiblePhotos.map((photo) => photo.id)));
+    }
+  }, [allVisibleSelected, visiblePhotos]);
+
+  const selectionHeaderTitle =
+    selectedCount === 0
+      ? 'Selecionar fotos'
+      : selectedCount === 1
+        ? '1 selecionada'
+        : `${selectedCount} selecionadas`;
+
   const groupedPhotos = useMemo(() => {
     const groups = new Map<string, Photo[]>();
     for (const photo of visiblePhotos) {
@@ -251,31 +365,70 @@ export default function AlbumDetailScreen() {
     <ThemedView style={styles.screenWrapper}>
       <Stack.Screen
         options={{
-          title: displayAlbumName,
-          headerRight: () => (
-            <Pressable
-              onPress={() => setIsOptionsVisible(true)}
-              disabled={isDeletingAlbum}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Opções do álbum"
-              style={({ pressed }) => [
-                styles.headerMenuButton,
-                pressed && styles.buttonPressed,
-              ]}
-            >
-              <SymbolView
-                name="ellipsis"
-                size={22}
-                tintColor={theme.text}
-                fallback={
-                  <ThemedText style={[styles.headerMenuFallback, { color: theme.text }]}>
-                    ⋮
+          title: isSelectionMode ? selectionHeaderTitle : displayAlbumName,
+          headerBackVisible: !isSelectionMode,
+          headerLeft: isSelectionMode
+            ? () => (
+                <Pressable
+                  onPress={handleExitSelectionMode}
+                  disabled={isDeletingPhotos}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancelar seleção"
+                  style={({ pressed }) => [
+                    styles.headerTextButton,
+                    pressed && styles.buttonPressed,
+                  ]}
+                >
+                  <ThemedText type="smallBold" style={{ color: '#0a7ea4' }}>
+                    Cancelar
                   </ThemedText>
+                </Pressable>
+              )
+            : undefined,
+          headerRight: () =>
+            isSelectionMode ? (
+              <Pressable
+                onPress={handleToggleSelectAll}
+                disabled={isDeletingPhotos || visiblePhotos.length === 0}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  allVisibleSelected ? 'Desmarcar todas as fotos' : 'Selecionar todas as fotos'
                 }
-              />
-            </Pressable>
-          ),
+                style={({ pressed }) => [
+                  styles.headerTextButton,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <ThemedText type="smallBold" style={{ color: '#0a7ea4' }}>
+                  {allVisibleSelected ? 'Desmarcar' : 'Todas'}
+                </ThemedText>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={() => setIsOptionsVisible(true)}
+                disabled={isDeletingAlbum}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Opções do álbum"
+                style={({ pressed }) => [
+                  styles.headerMenuButton,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <SymbolView
+                  name="ellipsis"
+                  size={22}
+                  tintColor={theme.text}
+                  fallback={
+                    <ThemedText style={[styles.headerMenuFallback, { color: theme.text }]}>
+                      ⋮
+                    </ThemedText>
+                  }
+                />
+              </Pressable>
+            ),
         }}
       />
 
@@ -356,26 +509,66 @@ export default function AlbumDetailScreen() {
                 </View>
 
                 <View style={styles.photoGrid}>
-                  {group.items.map((photo) => (
-                    <Pressable
-                      key={photo.id}
-                      onPress={() => handleOpenPhoto(photo)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Abrir foto"
-                      style={({ pressed }) => [
-                        styles.photoGridItem,
-                        { backgroundColor: theme.text ? `${theme.text}15` : '#f2f2f7' },
-                        pressed && { opacity: 0.7 },
-                      ]}
-                    >
-                      <Image
-                        source={{ uri: photo.uri }}
-                        style={styles.photoImage}
-                        contentFit="cover"
-                        transition={150}
-                      />
-                    </Pressable>
-                  ))}
+                  {group.items.map((photo) => {
+                    const isSelected = selectedPhotoIds.has(photo.id);
+                    return (
+                      <Pressable
+                        key={photo.id}
+                        onPress={() => handlePhotoPress(photo)}
+                        onLongPress={() => handlePhotoLongPress(photo)}
+                        delayLongPress={250}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          isSelectionMode
+                            ? isSelected
+                              ? 'Desmarcar foto'
+                              : 'Selecionar foto'
+                            : 'Abrir foto'
+                        }
+                        style={({ pressed }) => [
+                          styles.photoGridItem,
+                          { backgroundColor: theme.text ? `${theme.text}15` : '#f2f2f7' },
+                          isSelected && styles.photoGridItemSelected,
+                          pressed && { opacity: 0.7 },
+                        ]}
+                      >
+                        <Image
+                          source={{ uri: photo.uri }}
+                          style={styles.photoImage}
+                          contentFit="cover"
+                          transition={150}
+                        />
+                        {isSelectionMode && (
+                          <View
+                            style={[
+                              styles.selectionOverlay,
+                              isSelected && styles.selectionOverlaySelected,
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.selectionBadge,
+                                isSelected
+                                  ? styles.selectionBadgeSelected
+                                  : styles.selectionBadgeUnselected,
+                              ]}
+                            >
+                              {isSelected && (
+                                <SymbolView
+                                  name="checkmark"
+                                  size={12}
+                                  tintColor="#ffffff"
+                                  fallback={
+                                    <ThemedText style={styles.selectionCheckFallback}>✓</ThemedText>
+                                  }
+                                />
+                              )}
+                            </View>
+                          </View>
+                        )}
+                      </Pressable>
+                    );
+                  })}
                 </View>
               </View>
             ))}
@@ -401,7 +594,56 @@ export default function AlbumDetailScreen() {
         )}
       </ScrollView>
 
-      <Fab onPress={handleOpenCamera} accessibilityLabel="Abrir câmera clínica" />
+      {isSelectionMode ? (
+        <View
+          style={[
+            styles.selectionBar,
+            {
+              paddingBottom: Math.max(safeAreaInsets.bottom, Spacing.three),
+              backgroundColor: theme.background,
+              borderTopColor: `${theme.text}18`,
+            },
+          ]}
+        >
+          <ThemedText type="smallBold" style={styles.selectionBarCount}>
+            {selectedCount === 0
+              ? 'Toque nas fotos para selecionar'
+              : selectedCount === 1
+                ? '1 foto selecionada'
+                : `${selectedCount} fotos selecionadas`}
+          </ThemedText>
+
+          <Pressable
+            onPress={handleRequestDeleteSelectedPhotos}
+            disabled={selectedCount === 0 || isDeletingPhotos}
+            accessibilityRole="button"
+            accessibilityLabel="Excluir fotos selecionadas"
+            style={({ pressed }) => [
+              styles.selectionDeleteButton,
+              (selectedCount === 0 || isDeletingPhotos) && styles.selectionDeleteButtonDisabled,
+              pressed && selectedCount > 0 && !isDeletingPhotos && styles.buttonPressed,
+            ]}
+          >
+            {isDeletingPhotos ? (
+              <ActivityIndicator size="small" color="#ffffff" />
+            ) : (
+              <>
+                <SymbolView
+                  name="trash"
+                  size={16}
+                  tintColor="#ffffff"
+                  fallback={<ThemedText style={styles.selectionDeleteIconFallback}>🗑</ThemedText>}
+                />
+                <ThemedText type="smallBold" style={styles.selectionDeleteText}>
+                  {selectedCount > 0 ? `Excluir (${selectedCount})` : 'Excluir'}
+                </ThemedText>
+              </>
+            )}
+          </Pressable>
+        </View>
+      ) : (
+        <Fab onPress={handleOpenCamera} accessibilityLabel="Abrir câmera clínica" />
+      )}
 
       {/* Menu de Opções do Álbum (3 pontinhos) */}
       <Modal
@@ -421,6 +663,31 @@ export default function AlbumDetailScreen() {
               },
             ]}
           >
+            {photos.length > 0 && (
+              <>
+                <Pressable
+                  onPress={() => handleEnterSelectionMode()}
+                  disabled={isDeletingAlbum}
+                  style={({ pressed }) => [
+                    styles.optionsMenuItem,
+                    pressed && { backgroundColor: `${theme.text}10` },
+                  ]}
+                >
+                  <SymbolView
+                    name="checkmark.circle"
+                    size={18}
+                    tintColor={theme.text}
+                    fallback={<ThemedText style={styles.optionIconFallback}>☑</ThemedText>}
+                  />
+                  <ThemedText type="smallBold" style={styles.editOptionText}>
+                    Selecionar Fotos
+                  </ThemedText>
+                </Pressable>
+
+                <View style={[styles.optionsDivider, { backgroundColor: `${theme.text}15` }]} />
+              </>
+            )}
+
             <Pressable
               onPress={handleOpenEditModal}
               disabled={isDeletingAlbum}
@@ -646,9 +913,99 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
+  photoGridItemSelected: {
+    borderWidth: 2.5,
+    borderColor: '#0a7ea4',
+  },
   photoImage: {
     width: '100%',
     height: '100%',
+  },
+  selectionOverlay: {
+    ...StyleSheet.absoluteFill,
+    padding: 6,
+    alignItems: 'flex-end',
+    justifyContent: 'flex-start',
+  },
+  selectionOverlaySelected: {
+    backgroundColor: 'rgba(10, 126, 164, 0.22)',
+  },
+  selectionBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectionBadgeUnselected: {
+    borderWidth: 1.5,
+    borderColor: '#ffffff',
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+  },
+  selectionBadgeSelected: {
+    backgroundColor: '#0a7ea4',
+    borderWidth: 1.5,
+    borderColor: '#ffffff',
+  },
+  selectionCheckFallback: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 14,
+  },
+  headerTextButton: {
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectionBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    paddingTop: Spacing.three,
+    paddingHorizontal: Spacing.four,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: -4 },
+        shadowOpacity: 0.1,
+        shadowRadius: 8,
+      },
+      android: { elevation: 12 },
+    }),
+  },
+  selectionBarCount: {
+    flex: 1,
+    fontSize: 14,
+  },
+  selectionDeleteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.one,
+    minWidth: 120,
+    paddingVertical: 11,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Spacing.two,
+    backgroundColor: '#ef4444',
+  },
+  selectionDeleteButtonDisabled: {
+    opacity: 0.4,
+  },
+  selectionDeleteIconFallback: {
+    color: '#ffffff',
+    fontSize: 14,
+  },
+  selectionDeleteText: {
+    color: '#ffffff',
+    fontSize: 14,
   },
 
   seeMoreButton: {
