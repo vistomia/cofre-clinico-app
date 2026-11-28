@@ -67,8 +67,6 @@ function RootStack() {
 
     if (!isAuthenticated && !inAuthGroup) {
       router.replace('/login-cadastro');
-    } else if (isAuthenticated && segments[0] !== '(tabs)') {
-      router.replace('/(tabs)');
     }
   }, [isAuthenticated, segments, showSplash]);
 
@@ -82,6 +80,15 @@ function RootStack() {
       <Stack.Screen name="login" />
       <Stack.Screen name="cadastro" />
       <Stack.Screen name="(tabs)" />
+      <Stack.Screen 
+        name="patient/[id]" 
+        options={{ 
+          headerShown: true, // true para exibir o botão nativo de voltar
+          title: 'Prontuário', 
+          headerBackTitle: 'Voltar',
+          headerShadowVisible: false
+        }} 
+      />
     </Stack>
   );
 }

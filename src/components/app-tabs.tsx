@@ -20,8 +20,8 @@ export default function AppTabs() {
         />
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="contatos">
-        <NativeTabs.Trigger.Label>Contatos</NativeTabs.Trigger.Label>
+      <NativeTabs.Trigger name="pacientes">
+        <NativeTabs.Trigger.Label>Pacientes</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
           src={require('@/assets/images/tabIcons/person.png')}
           renderingMode="template"
