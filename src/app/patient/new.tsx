@@ -10,6 +10,20 @@ import { Spacing } from '@/constants/theme';
 import { usePatientRepository } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
 
+function formatBirthDate(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 8);
+
+  if (digits.length <= 2) {
+    return digits;
+  }
+
+  if (digits.length <= 4) {
+    return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  }
+
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
 export default function NewPatientScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const theme = useTheme();
@@ -78,7 +92,7 @@ export default function NewPatientScreen() {
 
         <ThemedView style={styles.formContainer}>
           <ThemedView style={styles.inputGroup}>
-            <ThemedText type="defaultSemiBold" style={styles.label}>
+            <ThemedText type="smallBold" style={styles.label}>
               Nome Completo <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
             </ThemedText>
             <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
@@ -95,7 +109,7 @@ export default function NewPatientScreen() {
 
           <ThemedView style={styles.row}>
             <ThemedView style={[styles.inputGroup, { flex: 1 }]}>
-              <ThemedText type="defaultSemiBold" style={styles.label}>
+              <ThemedText type="smallBold" style={styles.label}>
                 Prontuário <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
               </ThemedText>
               <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
@@ -112,7 +126,7 @@ export default function NewPatientScreen() {
             </ThemedView>
 
             <ThemedView style={[styles.inputGroup, { flex: 1 }]}>
-              <ThemedText type="defaultSemiBold" style={styles.label}>Data de Nasc.</ThemedText>
+              <ThemedText type="smallBold" style={styles.label}>Data de Nasc.</ThemedText>
               <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
                 <SymbolView name="calendar" size={20} tintColor={theme.text ? `${theme.text}60` : '#8e8e93'} />
                 <TextInput
@@ -120,7 +134,7 @@ export default function NewPatientScreen() {
                   placeholder="DD/MM/AAAA"
                   placeholderTextColor={theme.text ? `${theme.text}60` : '#8e8e93'}
                   value={dob}
-                  onChangeText={setDob}
+                  onChangeText={(text) => setDob(formatBirthDate(text))}
                   keyboardType="numeric"
                   maxLength={10}
                 />
@@ -128,7 +142,7 @@ export default function NewPatientScreen() {
             </ThemedView>
           </ThemedView>
           <ThemedView style={styles.inputGroup}>
-            <ThemedText type="defaultSemiBold" style={styles.label}>Setor / Leito</ThemedText>
+            <ThemedText type="smallBold" style={styles.label}>Setor / Leito</ThemedText>
             <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
               <SymbolView name="bed.double" size={20} tintColor={theme.text ? `${theme.text}60` : '#8e8e93'} />
               <TextInput
@@ -142,7 +156,7 @@ export default function NewPatientScreen() {
           </ThemedView>
 
           <ThemedView style={styles.inputGroup}>
-            <ThemedText type="defaultSemiBold" style={styles.label}>Diagnóstico Principal</ThemedText>
+            <ThemedText type="smallBold" style={styles.label}>Diagnóstico Principal</ThemedText>
             <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
               <SymbolView name="cross.case" size={20} tintColor={theme.text ? `${theme.text}60` : '#8e8e93'} />
               <TextInput
@@ -156,7 +170,7 @@ export default function NewPatientScreen() {
           </ThemedView>
 
           <ThemedView style={styles.inputGroup}>
-            <ThemedText type="defaultSemiBold" style={styles.label}>Observações Iniciais</ThemedText>
+            <ThemedText type="smallBold" style={styles.label}>Observações Iniciais</ThemedText>
             <ThemedView style={[styles.inputAreaWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
               <TextInput
                 style={[styles.textArea, { color: theme.text }]}

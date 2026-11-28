@@ -1,7 +1,18 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -15,12 +26,11 @@ import { useTheme } from '@/hooks/use-theme';
 
 interface AlbumItemProps {
   album: Album;
-  index: number;
   theme: ReturnType<typeof useTheme>;
   onPress: () => void;
 }
 
-function AlbumItem({ album, index, theme, onPress }: AlbumItemProps) {
+function AlbumItem({ album, theme, onPress }: AlbumItemProps) {
   return (
     <ThemedView style={styles.albumCardWrapper}>
       <Pressable
@@ -31,10 +41,15 @@ function AlbumItem({ album, index, theme, onPress }: AlbumItemProps) {
         ]}
         onPress={onPress}
       >
-        <SymbolView name="photo.stack" size={24} tintColor={theme.text} />
+        <SymbolView
+          name="photo.stack"
+          size={24}
+          tintColor={theme.text}
+          fallback={<ThemedText style={styles.iconFallback}>📁</ThemedText>}
+        />
         <ThemedView style={styles.albumInfo}>
-          <ThemedText type="smallBold" style={styles.albumTitle}>
-            Álbum {index + 1}
+          <ThemedText type="smallBold" style={styles.albumTitle} numberOfLines={1}>
+            {album.name}
           </ThemedText>
           <ThemedText type="default" style={styles.albumData}>
             {album.photoCount} {album.photoCount === 1 ? 'foto' : 'fotos'}
@@ -44,6 +59,7 @@ function AlbumItem({ album, index, theme, onPress }: AlbumItemProps) {
           name="chevron.right"
           size={20}
           tintColor={theme.text ? `${theme.text}40` : '#c7c7cc'}
+          fallback={<ThemedText style={styles.chevronFallback}>›</ThemedText>}
         />
       </Pressable>
     </ThemedView>
@@ -63,6 +79,8 @@ export default function PatientDetailScreen() {
   const [patient, setPatient] = useState<Patient | null>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isModalVisible, setIsModalVisible] = useState(false);
+  const [newAlbumName, setNewAlbumName] = useState('');
   const [isCreatingAlbum, setIsCreatingAlbum] = useState(false);
 
   const loadPatientData = useCallback(async () => {
@@ -93,14 +111,33 @@ export default function PatientDetailScreen() {
     }, [loadPatientData])
   );
 
+  const handleOpenCreateModal = () => {
+    setNewAlbumName('');
+    setIsModalVisible(true);
+  };
+
+  const handleCloseCreateModal = () => {
+    if (isCreatingAlbum) return;
+    setIsModalVisible(false);
+    setNewAlbumName('');
+  };
+
   const handleCreateAlbum = async () => {
+    const trimmedName = newAlbumName.trim();
     if (!Number.isFinite(patientId) || isCreatingAlbum) return;
+
+    if (!trimmedName) {
+      Alert.alert('Nome obrigatório', 'Informe um nome para identificar o álbum (ex: Pé Esquerdo).');
+      return;
+    }
 
     try {
       setIsCreatingAlbum(true);
-      await albumRepository.create(patientId);
+      await albumRepository.create(patientId, trimmedName);
       const updatedAlbums = await albumRepository.listByPatient(patientId);
       setAlbums(updatedAlbums);
+      setIsModalVisible(false);
+      setNewAlbumName('');
     } catch (error) {
       console.error('Erro ao criar álbum:', error);
       Alert.alert('Erro', 'Não foi possível criar um novo álbum.');
@@ -111,6 +148,7 @@ export default function PatientDetailScreen() {
 
   const displayName = patient?.name ?? name ?? '';
   const displayMedicalRecord = patient?.medicalRecord ?? id ?? '';
+  const isAlbumNameValid = newAlbumName.trim().length > 0;
 
   return (
     <ThemedView style={styles.screenWrapper}>
@@ -119,7 +157,7 @@ export default function PatientDetailScreen() {
         contentContainerStyle={[
           styles.contentContainer,
           {
-            paddingTop: safeAreaInsets.top + Spacing.four,
+            paddingTop: Spacing.four,
             paddingBottom: safeAreaInsets.bottom + 100,
           },
         ]}
@@ -160,18 +198,17 @@ export default function PatientDetailScreen() {
               Nenhum álbum criado. Toque no botão + para iniciar.
             </ThemedText>
           ) : (
-            albums.map((album, index) => (
+            albums.map((album) => (
               <AlbumItem
                 key={album.id}
                 album={album}
-                index={index}
                 theme={theme}
                 onPress={() => {
                   router.push({
                     pathname: '/album/[id]',
                     params: {
                       id: String(album.id),
-                      albumNumber: String(index + 1),
+                      name: album.name,
                       patientName: displayName,
                     },
                   });
@@ -182,7 +219,93 @@ export default function PatientDetailScreen() {
         </ThemedView>
       </ScrollView>
 
-      <Fab onPress={handleCreateAlbum} accessibilityLabel="Novo álbum" />
+      <Fab onPress={handleOpenCreateModal} accessibilityLabel="Novo álbum" />
+
+      <Modal
+        visible={isModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={handleCloseCreateModal}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={handleCloseCreateModal} />
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: theme.background,
+                borderColor: `${theme.text}18`,
+              },
+            ]}
+          >
+            <ThemedText type="subtitle" style={styles.modalTitle}>
+              Novo Álbum
+            </ThemedText>
+            <ThemedText type="small" style={[styles.modalSubtitle, { color: theme.textSecondary }]}>
+              Identifique a região do corpo ou lesão (ex: Pé Esquerdo).
+            </ThemedText>
+
+            <TextInput
+              style={[
+                styles.modalInput,
+                {
+                  color: theme.text,
+                  backgroundColor: theme.backgroundElement,
+                  borderColor: `${theme.text}20`,
+                },
+              ]}
+              placeholder="Ex: Pé Esquerdo"
+              placeholderTextColor={theme.textSecondary}
+              value={newAlbumName}
+              onChangeText={setNewAlbumName}
+              autoFocus
+              maxLength={80}
+              returnKeyType="done"
+              editable={!isCreatingAlbum}
+              onSubmitEditing={handleCreateAlbum}
+            />
+
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={handleCloseCreateModal}
+                disabled={isCreatingAlbum}
+                style={({ pressed }) => [
+                  styles.modalButton,
+                  styles.cancelButton,
+                  { backgroundColor: theme.backgroundElement },
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <ThemedText type="smallBold">Cancelar</ThemedText>
+              </Pressable>
+
+              <Pressable
+                onPress={handleCreateAlbum}
+                disabled={!isAlbumNameValid || isCreatingAlbum}
+                style={({ pressed }) => [
+                  styles.modalButton,
+                  styles.createButton,
+                  {
+                    backgroundColor: isAlbumNameValid ? '#0a7ea4' : `${theme.text}25`,
+                  },
+                  pressed && isAlbumNameValid && styles.buttonPressed,
+                ]}
+              >
+                {isCreatingAlbum ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <ThemedText type="smallBold" style={styles.createButtonText}>
+                    Criar
+                  </ThemedText>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </ThemedView>
   );
 }
@@ -196,7 +319,7 @@ const styles = StyleSheet.create({
   avatarCircle: {
     width: 80,
     height: 80,
-    borderRadius: 0,
+    borderRadius: 40,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.three,
@@ -222,5 +345,67 @@ const styles = StyleSheet.create({
   },
   albumInfo: { flex: 1, backgroundColor: 'transparent' },
   albumTitle: { fontSize: 16 },
-  albumData: { opacity: 0.7, fontSize: 16, marginTop: 2 },
+  albumData: { opacity: 0.7, fontSize: 14, marginTop: 2 },
+  iconFallback: { fontSize: 20 },
+  chevronFallback: { fontSize: 22, opacity: 0.4 },
+
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.four,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: Spacing.three,
+    borderWidth: 1,
+    padding: Spacing.four,
+    gap: Spacing.three,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.25,
+        shadowRadius: 16,
+      },
+      android: { elevation: 10 },
+    }),
+  },
+  modalTitle: {
+    fontSize: 20,
+  },
+  modalSubtitle: {
+    marginTop: -Spacing.two,
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderRadius: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Platform.OS === 'ios' ? 12 : 10,
+    fontSize: 16,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: Spacing.two,
+    marginTop: Spacing.one,
+  },
+  modalButton: {
+    minWidth: 96,
+    paddingVertical: 11,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Spacing.two,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelButton: {},
+  createButton: {},
+  createButtonText: {
+    color: '#ffffff',
+  },
+  buttonPressed: {
+    opacity: 0.8,
+  },
 });

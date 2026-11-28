@@ -67,6 +67,15 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 3,
+    name: 'add_name_to_albums_table',
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE albums ADD COLUMN name TEXT NOT NULL DEFAULT 'Álbum sem nome';
+      `);
+    },
+  },
 ];
 
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {

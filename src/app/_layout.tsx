@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useColorScheme } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -91,6 +92,24 @@ function RootStack() {
           headerShadowVisible: false
         }} 
       />
+      <Stack.Screen
+        name="album/[id]"
+        options={{
+          headerShown: true,
+          title: 'Álbum',
+          headerBackTitle: 'Voltar',
+          headerShadowVisible: false,
+        }}
+      />
+      <Stack.Screen
+        name="album/camera"
+        options={{
+          headerShown: false,
+          presentation: 'fullScreenModal',
+          animation: 'slide_from_bottom',
+          contentStyle: { backgroundColor: '#000000' },
+        }}
+      />
     </Stack>
   );
 }
@@ -99,13 +118,15 @@ export default function RootLayout() {
   const colorScheme = useColorScheme();
 
   return (
-    <SQLiteProvider databaseName={DATABASE_NAME} onInit={initializeDatabase}>
-      <AuthProvider>
-        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-          <AnimatedSplashOverlay />
-          <RootStack />
-        </ThemeProvider>
-      </AuthProvider>
-    </SQLiteProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SQLiteProvider databaseName={DATABASE_NAME} onInit={initializeDatabase}>
+        <AuthProvider>
+          <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+            <AnimatedSplashOverlay />
+            <RootStack />
+          </ThemeProvider>
+        </AuthProvider>
+      </SQLiteProvider>
+    </GestureHandlerRootView>
   );
 }

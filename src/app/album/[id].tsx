@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Image } from 'expo-image';
-import * as ImagePicker from 'expo-image-picker';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
@@ -18,12 +17,11 @@ import { ThemedView } from '@/components/themed-view';
 import { Fab } from '@/components/ui/fab';
 import { Spacing } from '@/constants/theme';
 import type { Photo } from '@/database';
+import { useAlbumRepository } from '@/hooks/use-albums';
 import { usePhotoRepository } from '@/hooks/use-photos';
-import { ensureCameraPermission } from '@/hooks/use-camera-permission';
 import { useTheme } from '@/hooks/use-theme';
-import { salvarFotoAlbum } from '@/services/storage';
 
-const INITIAL_VISIBLE_COUNT = 5;
+const INITIAL_VISIBLE_COUNT = 12;
 
 function parseSqliteDate(value: string): Date {
   const normalized = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
@@ -57,23 +55,25 @@ function formatClinicalDateLabel(createdAt: string): string {
 }
 
 export default function AlbumDetailScreen() {
-  const { id, albumNumber, patientName } = useLocalSearchParams<{
+  const { id, name, patientName } = useLocalSearchParams<{
     id?: string;
-    albumNumber?: string;
+    name?: string;
     patientName?: string;
   }>();
   const safeAreaInsets = useSafeAreaInsets();
   const theme = useTheme();
+  const router = useRouter();
+  const albumRepository = useAlbumRepository();
   const photoRepository = usePhotoRepository();
 
   const albumId = Number(id);
 
+  const [albumName, setAlbumName] = useState(name ?? '');
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isCapturing, setIsCapturing] = useState(false);
   const [showAll, setShowAll] = useState(false);
 
-  const loadPhotos = useCallback(async () => {
+  const loadAlbumData = useCallback(async () => {
     if (!Number.isFinite(albumId)) {
       setLoading(false);
       return;
@@ -81,57 +81,43 @@ export default function AlbumDetailScreen() {
 
     try {
       setLoading(true);
-      const result = await photoRepository.listByAlbum(albumId);
-      setPhotos(result);
+      const [albumPhotos, foundAlbum] = await Promise.all([
+        photoRepository.listByAlbum(albumId),
+        name ? Promise.resolve(null) : albumRepository.findById(albumId),
+      ]);
+      setPhotos(albumPhotos);
+      if (foundAlbum?.name) {
+        setAlbumName(foundAlbum.name);
+      }
     } catch (error) {
       console.error('Erro ao carregar fotos do álbum:', error);
       Alert.alert('Erro', 'Não foi possível carregar as fotos deste álbum.');
     } finally {
       setLoading(false);
     }
-  }, [albumId, photoRepository]);
+  }, [albumId, albumRepository, name, photoRepository]);
 
   useFocusEffect(
     useCallback(() => {
-      loadPhotos();
-    }, [loadPhotos])
+      loadAlbumData();
+    }, [loadAlbumData])
   );
 
-  const handleCapturePhoto = async () => {
-    if (!Number.isFinite(albumId) || isCapturing) return;
+  const displayAlbumName = albumName || name || `Álbum #${id ?? ''}`;
 
-    try {
-      setIsCapturing(true);
-
-      const hasPermission = await ensureCameraPermission();
-      if (!hasPermission) {
-        return;
-      }
-
-      const captureResult = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['images'],
-        quality: 0.85,
-        exif: false,
-      });
-
-      if (captureResult.canceled || !captureResult.assets?.[0]?.uri) {
-        return;
-      }
-
-      const tempUri = captureResult.assets[0].uri;
-
-      // Move a foto temporária para o Sandbox privado do app (FileSystem.documentDirectory)
-      const secureUri = await salvarFotoAlbum(tempUri, albumId);
-
-      // Persiste a URI segura no SQLite e recarrega a grade
-      await photoRepository.create(albumId, secureUri);
-      await loadPhotos();
-    } catch (error) {
-      console.error('Erro ao capturar e salvar foto clínica:', error);
-      Alert.alert('Erro', 'Não foi possível capturar ou salvar a foto no cofre.');
-    } finally {
-      setIsCapturing(false);
+  const handleOpenCamera = () => {
+    if (!Number.isFinite(albumId)) {
+      Alert.alert('Erro', 'Álbum inválido para captura de foto.');
+      return;
     }
+
+    router.push({
+      pathname: '/album/camera',
+      params: {
+        album_id: String(albumId),
+        albumName: displayAlbumName,
+      },
+    });
   };
 
   const visiblePhotos = showAll ? photos : photos.slice(0, INITIAL_VISIBLE_COUNT);
@@ -152,23 +138,27 @@ export default function AlbumDetailScreen() {
     }));
   }, [visiblePhotos]);
 
-  const displayAlbumLabel = albumNumber ?? id ?? '';
-
   return (
     <ThemedView style={styles.screenWrapper}>
+      <Stack.Screen options={{ title: displayAlbumName }} />
+
       <ScrollView
         style={[styles.scrollView, { backgroundColor: theme.background }]}
         contentContainerStyle={[
           styles.contentContainer,
           {
-            paddingTop: safeAreaInsets.top + Spacing.four,
+            paddingTop: Spacing.three,
             paddingBottom: safeAreaInsets.bottom + 100,
           },
         ]}
       >
         <ThemedView style={styles.header}>
-          <ThemedText type="default" style={styles.subtitle}>
-            Paciente: {patientName ?? '—'} • Álbum {displayAlbumLabel}
+          <ThemedText type="subtitle" style={styles.albumTitle}>
+            {displayAlbumName}
+          </ThemedText>
+          <ThemedText type="small" style={[styles.subtitle, { color: theme.textSecondary }]}>
+            {patientName ? `Paciente: ${patientName} • ` : ''}
+            {photos.length} {photos.length === 1 ? 'foto protegida' : 'fotos protegidas'}
           </ThemedText>
         </ThemedView>
 
@@ -177,7 +167,7 @@ export default function AlbumDetailScreen() {
         ) : groupedPhotos.length === 0 ? (
           <ThemedView style={styles.emptyState}>
             <ThemedText style={styles.emptyText}>
-              Nenhuma foto registrada neste álbum. Toque no botão + para fotografar.
+              Nenhuma foto registrada neste álbum. Toque no botão + para fotografar com a câmera segura.
             </ThemedText>
           </ThemedView>
         ) : (
@@ -236,7 +226,7 @@ export default function AlbumDetailScreen() {
         )}
       </ScrollView>
 
-      <Fab onPress={handleCapturePhoto} accessibilityLabel="Adicionar nova foto" />
+      <Fab onPress={handleOpenCamera} accessibilityLabel="Abrir câmera clínica" />
     </ThemedView>
   );
 }
@@ -251,13 +241,14 @@ const styles = StyleSheet.create({
   scrollView: { flex: 1 },
   contentContainer: { paddingHorizontal: Spacing.four },
 
-  header: { marginBottom: Spacing.six },
-  subtitle: { opacity: 0.7, marginTop: Spacing.one },
+  header: { marginBottom: Spacing.four },
+  albumTitle: { marginBottom: Spacing.half },
+  subtitle: { opacity: 0.8 },
   loader: { marginTop: Spacing.six },
-  emptyState: { marginTop: Spacing.six, alignItems: 'center' },
+  emptyState: { marginTop: Spacing.six, alignItems: 'center', paddingHorizontal: Spacing.three },
   emptyText: { opacity: 0.6, textAlign: 'center', fontStyle: 'italic' },
 
-  timelineContainer: { gap: Spacing.six },
+  timelineContainer: { gap: Spacing.five },
   dateGroup: { gap: Spacing.three },
 
   datePill: {
