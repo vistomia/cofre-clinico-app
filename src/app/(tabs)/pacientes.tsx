@@ -156,7 +156,7 @@ export default function TabTwoScreen() {
 
       <Fab
         onPress={() => router.push('/patient/new')}
-        bottom={90}
+        bottom={10}
         accessibilityLabel="Novo paciente"
       />
     </ThemedView>

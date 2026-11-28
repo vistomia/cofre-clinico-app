@@ -76,6 +76,15 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    name: 'add_description_to_albums_table',
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE albums ADD COLUMN description TEXT;
+      `);
+    },
+  },
 ];
 
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {
