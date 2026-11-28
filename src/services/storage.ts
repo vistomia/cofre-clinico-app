@@ -72,6 +72,33 @@ export async function vincularRascunhoAoPaciente(
   }
 }
 
+export async function salvarFotoAlbum(
+  tempUri: string,
+  albumId: number | string
+): Promise<string> {
+  try {
+    if (!FileSystem.documentDirectory) {
+      throw new Error('Diretório seguro do aplicativo indisponível.');
+    }
+
+    const pastaAlbum = `${FileSystem.documentDirectory}albuns/${albumId}/`;
+    await garantirDiretorio(pastaAlbum);
+
+    const nomeArquivo = `lesao_${Date.now()}.jpg`;
+    const caminhoFinal = `${pastaAlbum}${nomeArquivo}`;
+
+    await FileSystem.moveAsync({
+      from: tempUri,
+      to: caminhoFinal,
+    });
+
+    return caminhoFinal;
+  } catch (error) {
+    console.error('Erro ao salvar foto no diretório seguro do álbum:', error);
+    throw error;
+  }
+}
+
 export async function eliminarFoto(caminhoArquivo: string): Promise<void> {
   try {
     const info = await FileSystem.getInfoAsync(caminhoArquivo);

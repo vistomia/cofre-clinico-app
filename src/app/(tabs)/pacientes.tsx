@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { 
+  ActivityIndicator,
   Platform, 
   Pressable, 
   SectionList, 
@@ -12,41 +13,20 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { Fab } from '@/components/ui/fab';
 import { BottomTabInset, Spacing } from '@/constants/theme';
+import type { Patient } from '@/database';
+import { usePatients } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
 
-// --- TIPAGENS E DADOS ---
-interface Patient { id: string; name: string; }
+interface ContactItemProps {
+  patient: Patient;
+  isLast: boolean;
+  theme: ReturnType<typeof useTheme>;
+  onPress: () => void;
+}
 
-const MOCK_PATIENTS: Patient[] = [
-  { id: '1', name: 'Alice Monteiro' },
-  { id: '2', name: 'Beatriz Carvalho' },
-  { id: '3', name: 'Caio Almeida' },
-  { id: '4', name: 'Daniela Costa' },
-  { id: '5', name: 'Eduardo Santos' },
-  { id: '6', name: 'Fernanda Oliveira' },
-  { id: '7', name: 'Gustavo Pereira' },
-  { id: '8', name: 'Helena Martins' },
-  { id: '9', name: 'Igor Mendes' },
-  { id: '10', name: 'Juliana Rocha' },
-  { id: '11', name: 'Lucas Nogueira' },
-  { id: '12', name: 'Mariana Silva' },
-  { id: '13', name: 'Nicolas Ribeiro' },
-  { id: '14', name: 'Olivia Fernandes' },
-  { id: '15', name: 'Paulo Henrique' },
-  { id: '16', name: 'Renata Lima' },
-  { id: '17', name: 'Samuel Costa' },
-  { id: '18', name: 'Tatiana Almeida' },
-  { id: '19', name: 'Victor Souza' },
-  { id: '20', name: 'Yasmin Duarte' },
-  { id: '21', name: 'Zeca Fonseca' },
-  { id: '22', name: 'Amanda Ribeiro' },
-  { id: '23', name: 'Bruno Carvalho' },
-  { id: '24', name: 'Carla Monteiro' },
-  { id: '25', name: 'Diego Nunes' },
-];
-
-function ContactItem({ patient, isLast, theme, onPress }: any) {
+function ContactItem({ patient, isLast, theme, onPress }: ContactItemProps) {
   return (
     <ThemedView style={styles.contactWrapper}>
       <Pressable 
@@ -61,7 +41,12 @@ function ContactItem({ patient, isLast, theme, onPress }: any) {
             {patient.name.charAt(0).toUpperCase()}
           </ThemedText>
         </ThemedView>
-        <ThemedText style={styles.contactName} type="default">{patient.name}</ThemedText>
+        <ThemedView style={styles.contactInfo}>
+          <ThemedText style={styles.contactName} type="default">{patient.name}</ThemedText>
+          <ThemedText style={styles.contactMeta} type="small">
+            Prontuário: {patient.medicalRecord}
+          </ThemedText>
+        </ThemedView>
       </Pressable>
       {!isLast && (
         <ThemedView style={[styles.divider, { backgroundColor: theme.text ? `${theme.text}20` : '#c6c6c8' }]} />
@@ -75,8 +60,15 @@ export default function TabTwoScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const theme = useTheme();
   const router = useRouter(); 
+  const { patients, loading, loadPatients } = usePatients();
   
   const [searchQuery, setSearchQuery] = useState('');
+
+  useFocusEffect(
+    useCallback(() => {
+      loadPatients();
+    }, [loadPatients])
+  );
 
   const insets = {
     ...safeAreaInsets,
@@ -84,8 +76,15 @@ export default function TabTwoScreen() {
   };
 
   const groupedPatients = useMemo(() => {
-    const filtered = MOCK_PATIENTS.filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()));
-    const sorted = filtered.sort((a, b) => a.name.localeCompare(b.name));
+    const query = searchQuery.trim().toLowerCase();
+    const filtered = query
+      ? patients.filter(
+          (p) =>
+            p.name.toLowerCase().includes(query) ||
+            p.medicalRecord.toLowerCase().includes(query)
+        )
+      : patients;
+    const sorted = [...filtered].sort((a, b) => a.name.localeCompare(b.name));
     
     const groups: { [key: string]: Patient[] } = {};
     sorted.forEach(p => {
@@ -95,7 +94,7 @@ export default function TabTwoScreen() {
     });
 
     return Object.keys(groups).sort().map(letter => ({ title: letter, data: groups[letter] }));
-  }, [searchQuery]);
+  }, [patients, searchQuery]);
 
   // Transformado em um cabeçalho fixo (removido do ListHeaderComponent)
   const renderHeader = () => (
@@ -127,7 +126,7 @@ export default function TabTwoScreen() {
           paddingBottom: insets.bottom + 100, 
         }}
         sections={groupedPatients}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item) => String(item.id)}
         // Removido o ListHeaderComponent daqui
         renderSectionHeader={({ section: { title } }) => (
           <ThemedView style={[styles.sectionHeader, { backgroundColor: theme.background }]}>
@@ -141,25 +140,25 @@ export default function TabTwoScreen() {
             patient={item} 
             isLast={index === section.data.length - 1}
             theme={theme}
-            onPress={() => router.push({ pathname: '/patient/[id]', params: { id: item.id, name: item.name } })}
+            onPress={() => router.push({ pathname: '/patient/[id]', params: { id: String(item.id), name: item.name } })}
           />
         )}
-        ListEmptyComponent={<ThemedText style={styles.emptyText}>Nenhum paciente encontrado.</ThemedText>}
+        ListEmptyComponent={
+          loading ? (
+            <ActivityIndicator style={styles.emptyText} color="#0a7ea4" />
+          ) : (
+            <ThemedText style={styles.emptyText}>Nenhum paciente encontrado.</ThemedText>
+          )
+        }
         stickySectionHeadersEnabled={true}
         showsVerticalScrollIndicator={false}
       />
 
-      {/* FAB Estilo Quadrado */}
-      <Pressable 
-        onPress={() => router.push('/patient/new')} 
-        style={({ pressed }) => [
-          styles.fab,
-          { bottom: 90, backgroundColor: '#0a7ea4' }, // Ajustei o bottom para 90 para não conflitar com a tab bar
-          pressed && styles.fabPressed
-        ]}
-      >
-        <ThemedText style={styles.fabText}>+</ThemedText>
-      </Pressable>
+      <Fab
+        onPress={() => router.push('/patient/new')}
+        bottom={90}
+        accessibilityLabel="Novo paciente"
+      />
     </ThemedView>
   );
 }
@@ -192,33 +191,9 @@ const styles = StyleSheet.create({
   contactItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: Spacing.three, paddingHorizontal: Spacing.four, gap: Spacing.three },
   avatarCircle: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   avatarInitials: { fontSize: 18, opacity: 0.8 },
-  contactName: { fontSize: 17, flex: 1 },
+  contactInfo: { flex: 1, backgroundColor: 'transparent' },
+  contactName: { fontSize: 17 },
+  contactMeta: { opacity: 0.6 },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: 72 },
   emptyText: { textAlign: 'center', marginTop: Spacing.six, opacity: 0.6 },
-  
-  // FAB Estilo Quadrado (64x64 com borda 16)
-  fab: {
-    position: 'absolute', 
-    right: Spacing.four,
-    width: 64,  
-    height: 64, 
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: 16, 
-    ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 4 },
-      android: { elevation: 6 },
-      web: { boxShadow: '0px 4px 8px rgba(0, 0, 0, 0.2)' },
-    }),
-  },
-  fabPressed: { 
-    transform: [{ scale: 0.96 }], 
-    opacity: 0.9 
-  },
-  fabText: {
-    color: '#ffffff',
-    fontSize: 32,
-    fontWeight: '600',
-    marginTop: Platform.OS === 'ios' ? -2 : 0, 
-  }
 });

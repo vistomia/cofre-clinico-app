@@ -1,0 +1,40 @@
+export interface Patient {
+  id: number;
+  name: string;
+  medicalRecord: string;
+  dob: string | null;
+  sector: string | null;
+  diagnosis: string | null;
+  notes: string | null;
+  avatarUri: string | null;
+  consent: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatePatientInput {
+  name: string;
+  medicalRecord: string;
+  dob?: string | null;
+  sector?: string | null;
+  diagnosis?: string | null;
+  notes?: string | null;
+  avatarUri?: string | null;
+  consent: boolean;
+}
+
+export type UpdatePatientInput = Partial<CreatePatientInput>;
+
+export interface PatientRow {
+  id: number;
+  name: string;
+  medical_record: string;
+  dob: string | null;
+  sector: string | null;
+  diagnosis: string | null;
+  notes: string | null;
+  avatar_uri: string | null;
+  consent: number;
+  created_at: string;
+  updated_at: string;
+}

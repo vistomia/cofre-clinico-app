@@ -1,0 +1,159 @@
+import type { SQLiteBindValue, SQLiteDatabase } from 'expo-sqlite';
+
+import type {
+  CreatePatientInput,
+  Patient,
+  PatientRow,
+  UpdatePatientInput,
+} from '../types/patient';
+
+export interface PatientRepository {
+  list(search?: string): Promise<Patient[]>;
+  findById(id: number): Promise<Patient | null>;
+  create(input: CreatePatientInput): Promise<Patient>;
+  update(id: number, input: UpdatePatientInput): Promise<Patient | null>;
+  delete(id: number): Promise<void>;
+}
+
+function normalizeOptionalText(value?: string | null): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function mapRowToPatient(row: PatientRow): Patient {
+  return {
+    id: row.id,
+    name: row.name,
+    medicalRecord: row.medical_record,
+    dob: row.dob,
+    sector: row.sector,
+    diagnosis: row.diagnosis,
+    notes: row.notes,
+    avatarUri: row.avatar_uri,
+    consent: row.consent === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
+  return {
+    async list(search?: string): Promise<Patient[]> {
+      const trimmedSearch = search?.trim();
+
+      if (trimmedSearch) {
+        const pattern = `%${trimmedSearch}%`;
+        const rows = await db.getAllAsync<PatientRow>(
+          `SELECT * FROM patients
+           WHERE name LIKE ? COLLATE NOCASE
+              OR medical_record LIKE ? COLLATE NOCASE
+           ORDER BY name COLLATE NOCASE ASC`,
+          [pattern, pattern]
+        );
+        return rows.map(mapRowToPatient);
+      }
+
+      const rows = await db.getAllAsync<PatientRow>(
+        'SELECT * FROM patients ORDER BY name COLLATE NOCASE ASC'
+      );
+      return rows.map(mapRowToPatient);
+    },
+
+    async findById(id: number): Promise<Patient | null> {
+      const row = await db.getFirstAsync<PatientRow>(
+        'SELECT * FROM patients WHERE id = ?',
+        [id]
+      );
+      return row ? mapRowToPatient(row) : null;
+    },
+
+    async create(input: CreatePatientInput): Promise<Patient> {
+      const result = await db.runAsync(
+        `INSERT INTO patients (
+          name,
+          medical_record,
+          dob,
+          sector,
+          diagnosis,
+          notes,
+          avatar_uri,
+          consent
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          input.name.trim(),
+          input.medicalRecord.trim(),
+          normalizeOptionalText(input.dob),
+          normalizeOptionalText(input.sector),
+          normalizeOptionalText(input.diagnosis),
+          normalizeOptionalText(input.notes),
+          normalizeOptionalText(input.avatarUri),
+          input.consent ? 1 : 0,
+        ]
+      );
+
+      const created = await this.findById(result.lastInsertRowId);
+      if (!created) {
+        throw new Error('Falha ao recuperar paciente após inserção.');
+      }
+
+      return created;
+    },
+
+    async update(id: number, input: UpdatePatientInput): Promise<Patient | null> {
+      const fields: string[] = [];
+      const values: SQLiteBindValue[] = [];
+
+      if (input.name !== undefined) {
+        fields.push('name = ?');
+        values.push(input.name.trim());
+      }
+      if (input.medicalRecord !== undefined) {
+        fields.push('medical_record = ?');
+        values.push(input.medicalRecord.trim());
+      }
+      if (input.dob !== undefined) {
+        fields.push('dob = ?');
+        values.push(normalizeOptionalText(input.dob));
+      }
+      if (input.sector !== undefined) {
+        fields.push('sector = ?');
+        values.push(normalizeOptionalText(input.sector));
+      }
+      if (input.diagnosis !== undefined) {
+        fields.push('diagnosis = ?');
+        values.push(normalizeOptionalText(input.diagnosis));
+      }
+      if (input.notes !== undefined) {
+        fields.push('notes = ?');
+        values.push(normalizeOptionalText(input.notes));
+      }
+      if (input.avatarUri !== undefined) {
+        fields.push('avatar_uri = ?');
+        values.push(normalizeOptionalText(input.avatarUri));
+      }
+      if (input.consent !== undefined) {
+        fields.push('consent = ?');
+        values.push(input.consent ? 1 : 0);
+      }
+
+      if (fields.length === 0) {
+        return this.findById(id);
+      }
+
+      fields.push("updated_at = datetime('now')");
+      values.push(id);
+
+      await db.runAsync(
+        `UPDATE patients SET ${fields.join(', ')} WHERE id = ?`,
+        values
+      );
+
+      return this.findById(id);
+    },
+
+    async delete(id: number): Promise<void> {
+      await db.runAsync('DELETE FROM patients WHERE id = ?', [id]);
+    },
+  };
+}

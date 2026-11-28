@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { Platform, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
+import { usePatientRepository } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
 
 export default function NewPatientScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const theme = useTheme();
   const router = useRouter();
+  const patientRepository = usePatientRepository();
 
   // Estados do formulário
   const [name, setName] = useState('');
@@ -22,6 +24,7 @@ export default function NewPatientScreen() {
   const [diagnosis, setDiagnosis] = useState('');
   const [notes, setNotes] = useState('');
   const [consent, setConsent] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Validação (Nome, Prontuário e Consentimento LGPD são obrigatórios)
   const isFormValid = 
@@ -29,15 +32,27 @@ export default function NewPatientScreen() {
     medicalRecord.trim().length > 0 && 
     consent === true;
 
-  const handleSave = () => {
-    if (!isFormValid) return;
+  const handleSave = async () => {
+    if (!isFormValid || isSaving) return;
 
-    // TODO: Integração com SQLite criptografado
-    console.log('Salvando paciente:', { 
-      name, medicalRecord, dob, sector, diagnosis, notes, consent 
-    });
-    
-    router.back();
+    try {
+      setIsSaving(true);
+      await patientRepository.create({
+        name,
+        medicalRecord,
+        dob,
+        sector,
+        diagnosis,
+        notes,
+        consent,
+      });
+      router.back();
+    } catch (error) {
+      console.error('Erro ao salvar paciente:', error);
+      Alert.alert('Erro', 'Não foi possível salvar o paciente. Tente novamente.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -177,16 +192,18 @@ export default function NewPatientScreen() {
       {/* Botão Flutuante de Salvar */}
       <Pressable 
         onPress={handleSave}
-        disabled={!isFormValid}
+        disabled={!isFormValid || isSaving}
         style={({ pressed }) => [
           styles.saveButton,
           { bottom: safeAreaInsets.bottom + Spacing.four },
-          { backgroundColor: isFormValid ? '#0a7ea4' : (theme.text ? `${theme.text}30` : '#d1d1d6') },
-          pressed && isFormValid && styles.saveButtonPressed
+          { backgroundColor: isFormValid && !isSaving ? '#0a7ea4' : (theme.text ? `${theme.text}30` : '#d1d1d6') },
+          pressed && isFormValid && !isSaving && styles.saveButtonPressed
         ]}
       >
         <SymbolView name="checkmark" size={24} tintColor="#ffffff" />
-        <ThemedText style={styles.saveButtonText}>Salvar Paciente</ThemedText>
+        <ThemedText style={styles.saveButtonText}>
+          {isSaving ? 'Salvando...' : 'Salvar Paciente'}
+        </ThemedText>
       </Pressable>
     </ThemedView>
   );

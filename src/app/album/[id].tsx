@@ -1,64 +1,158 @@
-import { useMemo, useState } from 'react';
-import { useLocalSearchParams } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
-import { ScrollView, StyleSheet, Pressable, View, Dimensions, Platform } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import {
+  ActivityIndicator,
+  Alert,
+  Dimensions,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { Fab } from '@/components/ui/fab';
 import { Spacing } from '@/constants/theme';
+import type { Photo } from '@/database';
+import { usePhotoRepository } from '@/hooks/use-photos';
+import { ensureCameraPermission } from '@/hooks/use-camera-permission';
 import { useTheme } from '@/hooks/use-theme';
+import { salvarFotoAlbum } from '@/services/storage';
 
-// Define a estrutura clínica da foto
-interface ClinicalPhoto {
-  id: number;
-  dateStr: string;
+const INITIAL_VISIBLE_COUNT = 5;
+
+function parseSqliteDate(value: string): Date {
+  const normalized = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
+  const parsed = new Date(normalized);
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+function formatClinicalDateLabel(createdAt: string): string {
+  const photoDate = parseSqliteDate(createdAt);
+  const now = new Date();
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfPhotoDay = new Date(
+    photoDate.getFullYear(),
+    photoDate.getMonth(),
+    photoDate.getDate()
+  );
+
+  const diffDays = Math.round(
+    (startOfToday.getTime() - startOfPhotoDay.getTime()) / (1000 * 60 * 60 * 24)
+  );
+
+  if (diffDays === 0) return 'Hoje';
+  if (diffDays === 1) return 'Ontem';
+
+  return new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(photoDate);
 }
 
 export default function AlbumDetailScreen() {
-  const { id, patientName, photos } = useLocalSearchParams();
+  const { id, albumNumber, patientName } = useLocalSearchParams<{
+    id?: string;
+    albumNumber?: string;
+    patientName?: string;
+  }>();
   const safeAreaInsets = useSafeAreaInsets();
   const theme = useTheme();
+  const photoRepository = usePhotoRepository();
 
-  const parsedPhotos: number[] = photos ? JSON.parse(photos as string) : [];
+  const albumId = Number(id);
 
-  // ==========================================
-  // MOCK DE DATAS CLÍNICAS (Substitua pelo seu BD depois)
-  // ==========================================
-  const allPhotosWithDates: ClinicalPhoto[] = useMemo(() => {
-    return parsedPhotos.map((photoId, index) => {
-      // Simula datas decrescentes para criar os grupos
-      let date = "Hoje";
-      if (index > 1) date = "Ontem";
-      if (index > 4) date = "25 de Nov de 2026";
-      if (index > 7) date = "20 de Nov de 2026";
-      
-      return { id: photoId, dateStr: date };
-    });
-  }, [parsedPhotos]);
-
-  // ==========================================
-  // LÓGICA DE EXIBIÇÃO E AGRUPAMENTO
-  // ==========================================
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [isCapturing, setIsCapturing] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  
-  // Corta para 5 ou exibe tudo
-  const visiblePhotos = showAll ? allPhotosWithDates : allPhotosWithDates.slice(0, 5);
-  const hasMorePhotos = allPhotosWithDates.length > 5;
 
-  // Agrupa as fotos visíveis por data
+  const loadPhotos = useCallback(async () => {
+    if (!Number.isFinite(albumId)) {
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const result = await photoRepository.listByAlbum(albumId);
+      setPhotos(result);
+    } catch (error) {
+      console.error('Erro ao carregar fotos do álbum:', error);
+      Alert.alert('Erro', 'Não foi possível carregar as fotos deste álbum.');
+    } finally {
+      setLoading(false);
+    }
+  }, [albumId, photoRepository]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadPhotos();
+    }, [loadPhotos])
+  );
+
+  const handleCapturePhoto = async () => {
+    if (!Number.isFinite(albumId) || isCapturing) return;
+
+    try {
+      setIsCapturing(true);
+
+      const hasPermission = await ensureCameraPermission();
+      if (!hasPermission) {
+        return;
+      }
+
+      const captureResult = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+        exif: false,
+      });
+
+      if (captureResult.canceled || !captureResult.assets?.[0]?.uri) {
+        return;
+      }
+
+      const tempUri = captureResult.assets[0].uri;
+
+      // Move a foto temporária para o Sandbox privado do app (FileSystem.documentDirectory)
+      const secureUri = await salvarFotoAlbum(tempUri, albumId);
+
+      // Persiste a URI segura no SQLite e recarrega a grade
+      await photoRepository.create(albumId, secureUri);
+      await loadPhotos();
+    } catch (error) {
+      console.error('Erro ao capturar e salvar foto clínica:', error);
+      Alert.alert('Erro', 'Não foi possível capturar ou salvar a foto no cofre.');
+    } finally {
+      setIsCapturing(false);
+    }
+  };
+
+  const visiblePhotos = showAll ? photos : photos.slice(0, INITIAL_VISIBLE_COUNT);
+  const hasMorePhotos = photos.length > INITIAL_VISIBLE_COUNT;
+
   const groupedPhotos = useMemo(() => {
-    const groups: { [key: string]: ClinicalPhoto[] } = {};
-    visiblePhotos.forEach(photo => {
-      if (!groups[photo.dateStr]) groups[photo.dateStr] = [];
-      groups[photo.dateStr].push(photo);
-    });
-    // Retorna um array no formato [{ date: 'Hoje', items: [...] }, ...]
-    return Object.keys(groups).map(date => ({
+    const groups = new Map<string, Photo[]>();
+    for (const photo of visiblePhotos) {
+      const label = formatClinicalDateLabel(photo.createdAt);
+      const list = groups.get(label) ?? [];
+      list.push(photo);
+      groups.set(label, list);
+    }
+
+    return Array.from(groups.entries()).map(([date, items]) => ({
       date,
-      items: groups[date]
+      items,
     }));
   }, [visiblePhotos]);
+
+  const displayAlbumLabel = albumNumber ?? id ?? '';
 
   return (
     <ThemedView style={styles.screenWrapper}>
@@ -66,106 +160,106 @@ export default function AlbumDetailScreen() {
         style={[styles.scrollView, { backgroundColor: theme.background }]}
         contentContainerStyle={[
           styles.contentContainer,
-          // Ajustado o paddingBottom para 100 para o conteúdo não ficar sob o FAB
-          { paddingTop: safeAreaInsets.top + Spacing.four, paddingBottom: safeAreaInsets.bottom + 100 }
+          {
+            paddingTop: safeAreaInsets.top + Spacing.four,
+            paddingBottom: safeAreaInsets.bottom + 100,
+          },
         ]}
       >
         <ThemedView style={styles.header}>
           <ThemedText type="default" style={styles.subtitle}>
-            Paciente: {patientName} • Álbum {id}
+            Paciente: {patientName ?? '—'} • Álbum {displayAlbumLabel}
           </ThemedText>
         </ThemedView>
 
-        {/* RENDERIZAÇÃO DOS GRUPOS POR DATA */}
-        <ThemedView style={styles.timelineContainer}>
-          {groupedPhotos.map((group, groupIndex) => (
-            <View key={`group-${groupIndex}`} style={styles.dateGroup}>
-              
-              {/* Etiqueta de Data (Estilo WhatsApp) */}
-              <View style={[styles.datePill, { backgroundColor: theme.text ? `${theme.text}10` : '#e5e5ea' }]}>
-                <ThemedText style={styles.datePillText}>{group.date}</ThemedText>
-              </View>
+        {loading ? (
+          <ActivityIndicator style={styles.loader} color="#0a7ea4" />
+        ) : groupedPhotos.length === 0 ? (
+          <ThemedView style={styles.emptyState}>
+            <ThemedText style={styles.emptyText}>
+              Nenhuma foto registrada neste álbum. Toque no botão + para fotografar.
+            </ThemedText>
+          </ThemedView>
+        ) : (
+          <ThemedView style={styles.timelineContainer}>
+            {groupedPhotos.map((group) => (
+              <View key={group.date} style={styles.dateGroup}>
+                <View
+                  style={[
+                    styles.datePill,
+                    { backgroundColor: theme.text ? `${theme.text}10` : '#e5e5ea' },
+                  ]}
+                >
+                  <ThemedText style={styles.datePillText}>{group.date}</ThemedText>
+                </View>
 
-              {/* Grade de Imagens (Grid) */}
-              <View style={styles.photoGrid}>
-                {group.items.map((photo) => (
-                  <Pressable 
-                    key={photo.id} 
-                    style={({ pressed }) => [
-                      styles.photoGridItem,
-                      { backgroundColor: theme.text ? `${theme.text}15` : '#f2f2f7' },
-                      pressed && { opacity: 0.7 }
-                    ]}
-                  >
-                    <SymbolView name="photo" size={28} tintColor={theme.text ? `${theme.text}40` : '#c7c7cc'} />
-                    {/* Aqui entrará a tag <Image /> real do Expo depois */}
-                    <View style={styles.photoOverlay}>
-                      <ThemedText style={styles.photoOverlayText}>#{photo.id}</ThemedText>
-                    </View>
-                  </Pressable>
-                ))}
+                <View style={styles.photoGrid}>
+                  {group.items.map((photo) => (
+                    <Pressable
+                      key={photo.id}
+                      style={({ pressed }) => [
+                        styles.photoGridItem,
+                        { backgroundColor: theme.text ? `${theme.text}15` : '#f2f2f7' },
+                        pressed && { opacity: 0.7 },
+                      ]}
+                    >
+                      <Image
+                        source={{ uri: photo.uri }}
+                        style={styles.photoImage}
+                        contentFit="cover"
+                        transition={150}
+                      />
+                    </Pressable>
+                  ))}
+                </View>
               </View>
-              
-            </View>
-          ))}
-        </ThemedView>
+            ))}
+          </ThemedView>
+        )}
 
-        {/* BOTÃO "VER TODAS" */}
         {hasMorePhotos && !showAll && (
-          <Pressable 
+          <Pressable
             style={({ pressed }) => [
               styles.seeMoreButton,
               pressed && { opacity: 0.6 },
-              { backgroundColor: theme.text ? `${theme.text}05` : '#f9f9f9', borderColor: theme.text ? `${theme.text}20` : '#ccc' }
+              {
+                backgroundColor: theme.text ? `${theme.text}05` : '#f9f9f9',
+                borderColor: theme.text ? `${theme.text}20` : '#ccc',
+              },
             ]}
             onPress={() => setShowAll(true)}
           >
-            <ThemedText type="defaultSemiBold" style={{ color: '#0a7ea4' }}>
-              Carregar histórico completo ({allPhotosWithDates.length - 5} fotos anteriores)
+            <ThemedText type="smallBold" style={{ color: '#0a7ea4' }}>
+              Carregar histórico completo ({photos.length - INITIAL_VISIBLE_COUNT} fotos anteriores)
             </ThemedText>
           </Pressable>
         )}
       </ScrollView>
 
-      {/* FAB: Adicionar Nova Foto */}
-      <Pressable 
-        onPress={() => console.log('Adicionar nova foto no álbum')}
-        style={({ pressed }) => [
-          styles.fab,
-          { bottom: safeAreaInsets.bottom + Spacing.four, backgroundColor: '#0a7ea4' },
-          pressed && styles.fabPressed
-        ]}
-      >
-        <ThemedText style={styles.fabText}>+</ThemedText>
-      </Pressable>
-
+      <Fab onPress={handleCapturePhoto} accessibilityLabel="Adicionar nova foto" />
     </ThemedView>
   );
 }
 
-// ==========================================
-// ESTILOS
-// ==========================================
 const { width } = Dimensions.get('window');
-// Calcula o tamanho exato de cada foto para caber 3 por linha com margens
-const gridSpacing = 2; // Espaço entre as fotos (gap)
-const screenPadding = Spacing.four * 2; // Padding lateral da tela
-const photoSize = (width - screenPadding - (gridSpacing * 2)) / 3;
+const gridSpacing = 2;
+const screenPadding = Spacing.four * 2;
+const photoSize = (width - screenPadding - gridSpacing * 2) / 3;
 
 const styles = StyleSheet.create({
   screenWrapper: { flex: 1 },
   scrollView: { flex: 1 },
   contentContainer: { paddingHorizontal: Spacing.four },
-  
-  // Cabeçalho
+
   header: { marginBottom: Spacing.six },
   subtitle: { opacity: 0.7, marginTop: Spacing.one },
-  
-  // Linha do Tempo e Grupos
+  loader: { marginTop: Spacing.six },
+  emptyState: { marginTop: Spacing.six, alignItems: 'center' },
+  emptyText: { opacity: 0.6, textAlign: 'center', fontStyle: 'italic' },
+
   timelineContainer: { gap: Spacing.six },
   dateGroup: { gap: Spacing.three },
-  
-  // Etiqueta de Data (WhatsApp Style)
+
   datePill: {
     alignSelf: 'center',
     paddingHorizontal: 12,
@@ -180,7 +274,6 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
 
-  // Grid de Imagens
   photoGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -189,29 +282,16 @@ const styles = StyleSheet.create({
   photoGridItem: {
     width: photoSize,
     height: photoSize,
-    borderRadius: 4, // Borda sutil para visual clínico
+    borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  
-  // Overlay com o ID da foto (opcional)
-  photoOverlay: {
-    position: 'absolute',
-    bottom: 4,
-    right: 4,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    paddingHorizontal: 4,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  photoOverlayText: {
-    color: '#ffffff',
-    fontSize: 10,
-    fontWeight: '600',
+  photoImage: {
+    width: '100%',
+    height: '100%',
   },
 
-  // Botão Ver Mais
   seeMoreButton: {
     alignItems: 'center',
     paddingVertical: Spacing.four,
@@ -219,30 +299,4 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: Spacing.three,
   },
-
-  // FAB Estilo Quadrado
-  fab: {
-    position: 'absolute', 
-    right: Spacing.four,
-    width: 64,  
-    height: 64, 
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: 16, 
-    ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 4 },
-      android: { elevation: 6 },
-      web: { boxShadow: '0px 4px 8px rgba(0, 0, 0, 0.2)' },
-    }),
-  },
-  fabPressed: { 
-    transform: [{ scale: 0.96 }], 
-    opacity: 0.9 
-  },
-  fabText: {
-    color: '#ffffff',
-    fontSize: 32,
-    fontWeight: '600',
-    marginTop: Platform.OS === 'ios' ? -2 : 0, 
-  }
 });

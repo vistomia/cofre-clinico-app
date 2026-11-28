@@ -5,9 +5,11 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
+import { SQLiteProvider } from 'expo-sqlite';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { AuthProvider, useAuth } from '@/context/auth-context';
+import { DATABASE_NAME, initializeDatabase } from '@/database';
 import SplashScreenView from './splash';
 
 SplashScreen.preventAutoHideAsync();
@@ -97,11 +99,13 @@ export default function RootLayout() {
   const colorScheme = useColorScheme();
 
   return (
-    <AuthProvider>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        <AnimatedSplashOverlay />
-        <RootStack />
-      </ThemeProvider>
-    </AuthProvider>
+    <SQLiteProvider databaseName={DATABASE_NAME} onInit={initializeDatabase}>
+      <AuthProvider>
+        <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+          <AnimatedSplashOverlay />
+          <RootStack />
+        </ThemeProvider>
+      </AuthProvider>
+    </SQLiteProvider>
   );
 }
