@@ -10,6 +10,7 @@ import { SQLiteProvider } from 'expo-sqlite';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { AuthProvider, useAuth } from '@/context/auth-context';
+import { BatchCaptureProvider } from '@/context/batch-capture-context';
 import { DATABASE_NAME, initializeDatabase } from '@/database';
 import SplashScreenView from './splash';
 
@@ -126,6 +127,24 @@ function RootStack() {
           contentStyle: { backgroundColor: '#000000' },
         }}
       />
+      <Stack.Screen
+        name="camera/select-contact"
+        options={{
+          headerShown: true,
+          title: 'Adicionar ao contato',
+          headerBackTitle: 'Câmera',
+          headerShadowVisible: false,
+        }}
+      />
+      <Stack.Screen
+        name="camera/select-album"
+        options={{
+          headerShown: true,
+          title: 'Adicionar imagem à galeria',
+          headerBackTitle: 'Contato',
+          headerShadowVisible: false,
+        }}
+      />
     </Stack>
   );
 }
@@ -137,10 +156,12 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SQLiteProvider databaseName={DATABASE_NAME} onInit={initializeDatabase}>
         <AuthProvider>
-          <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-            <AnimatedSplashOverlay />
-            <RootStack />
-          </ThemeProvider>
+          <BatchCaptureProvider>
+            <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+              <AnimatedSplashOverlay />
+              <RootStack />
+            </ThemeProvider>
+          </BatchCaptureProvider>
         </AuthProvider>
       </SQLiteProvider>
     </GestureHandlerRootView>

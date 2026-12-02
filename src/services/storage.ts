@@ -1,5 +1,13 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
+let fileSequence = 0;
+
+function gerarNomeArquivoUnico(prefixo: string): string {
+  fileSequence += 1;
+  const randomSuffix = Math.random().toString(36).slice(2, 8);
+  return `${prefixo}_${Date.now()}_${fileSequence}_${randomSuffix}.jpg`;
+}
+
 async function garantirDiretorio(caminhoDiretorio: string): Promise<void> {
   const info = await FileSystem.getInfoAsync(caminhoDiretorio);
   if (!info.exists) {
@@ -15,7 +23,7 @@ export async function salvarFotoPaciente(
     const pastaPaciente = `${FileSystem.documentDirectory}pacientes/${pacienteUid}/`;
     await garantirDiretorio(pastaPaciente);
 
-    const nomeArquivo = `lesao_${Date.now()}.jpg`;
+    const nomeArquivo = gerarNomeArquivoUnico('lesao');
     const caminhoFinal = `${pastaPaciente}${nomeArquivo}`;
 
     await FileSystem.moveAsync({
@@ -35,7 +43,7 @@ export async function salvarFotoRascunho(tempUri: string): Promise<string> {
     const pastaRascunhos = `${FileSystem.documentDirectory}rascunhos/`;
     await garantirDiretorio(pastaRascunhos);
 
-    const caminhoRascunho = `${pastaRascunhos}temp_${Date.now()}.jpg`;
+    const caminhoRascunho = `${pastaRascunhos}${gerarNomeArquivoUnico('temp')}`;
 
     await FileSystem.moveAsync({
       from: tempUri,
@@ -57,7 +65,7 @@ export async function vincularRascunhoAoPaciente(
     const pastaPaciente = `${FileSystem.documentDirectory}pacientes/${pacienteUid}/`;
     await garantirDiretorio(pastaPaciente);
 
-    const nomeArquivo = `lesao_${Date.now()}.jpg`;
+    const nomeArquivo = gerarNomeArquivoUnico('lesao');
     const caminhoFinal = `${pastaPaciente}${nomeArquivo}`;
 
     await FileSystem.moveAsync({
@@ -84,7 +92,7 @@ export async function salvarFotoAlbum(
     const pastaAlbum = `${FileSystem.documentDirectory}albuns/${albumId}/`;
     await garantirDiretorio(pastaAlbum);
 
-    const nomeArquivo = `lesao_${Date.now()}.jpg`;
+    const nomeArquivo = gerarNomeArquivoUnico('lesao');
     const caminhoFinal = `${pastaAlbum}${nomeArquivo}`;
 
     await FileSystem.moveAsync({
@@ -96,6 +104,19 @@ export async function salvarFotoAlbum(
   } catch (error) {
     console.error('Erro ao salvar foto no diretório seguro do álbum:', error);
     throw error;
+  }
+}
+
+export async function obterTamanhoFoto(caminhoArquivo: string): Promise<number | null> {
+  try {
+    const info = await FileSystem.getInfoAsync(caminhoArquivo);
+    if (info.exists && 'size' in info && typeof info.size === 'number') {
+      return info.size;
+    }
+    return null;
+  } catch (error) {
+    console.error('Erro ao obter tamanho da foto:', error);
+    return null;
   }
 }
 

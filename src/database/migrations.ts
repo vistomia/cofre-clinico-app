@@ -85,6 +85,28 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 5,
+    name: 'add_metadata_and_description_to_photos_table',
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE photos ADD COLUMN description TEXT;
+        ALTER TABLE photos ADD COLUMN width INTEGER;
+        ALTER TABLE photos ADD COLUMN height INTEGER;
+        ALTER TABLE photos ADD COLUMN file_size INTEGER;
+        ALTER TABLE photos ADD COLUMN camera_info TEXT;
+      `);
+    },
+  },
+  {
+    version: 6,
+    name: 'add_wound_size_to_photos_table',
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE photos ADD COLUMN wound_size TEXT;
+      `);
+    },
+  },
 ];
 
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useMemo, useRef, useState } from 'react';
 import {
   AvailableLenses,
   CameraType,
@@ -7,6 +7,8 @@ import {
   LensInfo,
   useCameraPermissions,
 } from 'expo-camera';
+import * as Device from 'expo-device';
+import { Image } from 'expo-image';
 import { useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
@@ -134,15 +136,38 @@ function buildLensPresets(lenses: LensInfo[]): ZoomPreset[] {
   return mapped;
 }
 
+export interface CapturedPhotoMetadata {
+  width?: number;
+  height?: number;
+  cameraInfo?: string;
+}
+
+export interface ClinicalCameraBatchItem {
+  id: string;
+  tempUri: string;
+}
+
 export interface ClinicalCameraProps {
   /** Legenda exibida acima do botão de captura (ex: nome do álbum). */
   caption?: string;
-  /** Callback chamado com a URI temporária da foto capturada (sem EXIF). */
-  onPhotoCaptured: (tempUri: string) => Promise<void> | void;
+  /** Callback chamado com a URI temporária da foto capturada (sem EXIF) e metadados da câmera. */
+  onPhotoCaptured: (tempUri: string, metadata?: CapturedPhotoMetadata) => Promise<void> | void;
   /** Se informado, exibe o botão de fechar (X) no canto superior esquerdo. */
   onClose?: () => void;
   /** Espaçamento extra na base (ex: para ficar acima da barra de abas). */
   bottomOffset?: number;
+  /** Lista de fotos capturadas no lote atual para revisão/remoção antes de salvar. */
+  capturedPhotos?: ClinicalCameraBatchItem[];
+  /** Remove uma foto específica do lote antes de salvar. */
+  onRemovePhoto?: (id: string) => void;
+  /** Abre a revisão em tela cheia das fotos capturadas. */
+  onReviewPhotos?: (initialIndex?: number) => void;
+  /** Avança para salvar o lote atual de fotos. */
+  onSaveBatch?: () => void;
+  /** Texto customizado para o botão de salvar o lote. */
+  saveButtonLabel?: string;
+  /** Indica se o salvamento em lote está em andamento. */
+  isSavingBatch?: boolean;
 }
 
 export function ClinicalCamera({
@@ -150,6 +175,12 @@ export function ClinicalCamera({
   onPhotoCaptured,
   onClose,
   bottomOffset = 0,
+  capturedPhotos,
+  onRemovePhoto,
+  onReviewPhotos,
+  onSaveBatch,
+  saveButtonLabel,
+  isSavingBatch = false,
 }: ClinicalCameraProps) {
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
@@ -166,6 +197,7 @@ export function ClinicalCamera({
 
   const cameraRef = useRef<CameraView>(null);
   const pinchStartZoomRef = useRef(0);
+  const batchScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -309,7 +341,19 @@ export function ClinicalCamera({
         throw new Error('Não foi possível obter a imagem capturada.');
       }
 
-      await onPhotoCaptured(photo.uri);
+      const cameraParts = [
+        Device.modelName || Device.deviceName || null,
+        facing === 'back' ? 'Traseira' : 'Frontal',
+        activeLensInfo?.localizedName || null,
+        `Zoom ${zoomDisplayLabel}`,
+        `Flash ${FLASH_LABELS[flash]}`,
+      ].filter(Boolean);
+
+      await onPhotoCaptured(photo.uri, {
+        width: photo.width,
+        height: photo.height,
+        cameraInfo: cameraParts.join(' • '),
+      });
     } catch (error) {
       console.error('Erro ao capturar foto clínica:', error);
       Alert.alert(
@@ -319,7 +363,7 @@ export function ClinicalCamera({
     } finally {
       setIsCapturing(false);
     }
-  }, [isCameraReady, isCapturing, onPhotoCaptured]);
+  }, [activeLensInfo?.localizedName, facing, flash, isCameraReady, isCapturing, onPhotoCaptured, zoomDisplayLabel]);
 
   if (!permission) {
     return (
@@ -383,6 +427,11 @@ export function ClinicalCamera({
   }
 
   const isFlashHighlighted = flash === 'on' || flash === 'auto';
+  const batchCount = capturedPhotos?.length ?? 0;
+  const hasBatchPhotos = batchCount > 0;
+  const latestBatchPhoto = hasBatchPhotos && capturedPhotos ? capturedPhotos[batchCount - 1] : null;
+  const resolvedSaveLabel =
+    saveButtonLabel ?? (batchCount === 1 ? 'Salvar (1)' : `Salvar (${batchCount})`);
 
   return (
     <View style={styles.container}>
@@ -503,13 +552,112 @@ export function ClinicalCamera({
         </View>
       </View>
 
-      {/* Barra Inferior: Lentes + Zoom + Disparo + Inverter */}
+      {/* Barra Inferior: Lote + Lentes + Zoom + Disparo + Inverter */}
       <View
         style={[
           styles.bottomBar,
           { paddingBottom: Math.max(insets.bottom, 16) + bottomOffset + 12 },
         ]}
       >
+        {/* Bandeja de captura em lote */}
+        {hasBatchPhotos && capturedPhotos && (
+          <View style={styles.batchTray}>
+            <View style={styles.batchTrayHeader}>
+              <View style={styles.batchTrayInfo}>
+                <Text style={styles.batchCountText}>
+                  {batchCount === 1 ? '1 foto capturada' : `${batchCount} fotos capturadas`}
+                </Text>
+                {onReviewPhotos && (
+                  <Pressable
+                    onPress={() => onReviewPhotos(batchCount - 1)}
+                    disabled={isSavingBatch}
+                    style={({ pressed }) => [styles.reviewPillButton, pressed && styles.buttonPressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Revisar fotos capturadas"
+                  >
+                    <Text style={styles.reviewPillText}>Revisar</Text>
+                  </Pressable>
+                )}
+              </View>
+
+              {onSaveBatch && (
+                <Pressable
+                  onPress={onSaveBatch}
+                  disabled={isSavingBatch || isCapturing}
+                  style={({ pressed }) => [
+                    styles.saveBatchButton,
+                    (isSavingBatch || isCapturing) && styles.shutterDisabled,
+                    pressed && !isSavingBatch && styles.buttonPressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Salvar fotos capturadas"
+                >
+                  {isSavingBatch ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <>
+                      <SymbolView
+                        name="checkmark"
+                        size={14}
+                        tintColor="#ffffff"
+                        fallback={<Text style={styles.saveBatchFallback}>✓</Text>}
+                      />
+                      <Text style={styles.saveBatchText}>{resolvedSaveLabel}</Text>
+                    </>
+                  )}
+                </Pressable>
+              )}
+            </View>
+
+            <ScrollView
+              ref={batchScrollRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.batchThumbTrack}
+              onContentSizeChange={() => batchScrollRef.current?.scrollToEnd({ animated: true })}
+            >
+              {capturedPhotos.map((item, index) => (
+                <View key={item.id} style={styles.batchThumbWrapper}>
+                  <Pressable
+                    onPress={() => onReviewPhotos?.(index)}
+                    disabled={isSavingBatch}
+                    style={({ pressed }) => [styles.batchThumbCard, pressed && styles.buttonPressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Visualizar foto ${index + 1}`}
+                  >
+                    <Image
+                      source={{ uri: item.tempUri }}
+                      style={styles.batchThumbImage}
+                      contentFit="cover"
+                    />
+                  </Pressable>
+
+                  {onRemovePhoto && (
+                    <Pressable
+                      onPress={() => onRemovePhoto(item.id)}
+                      disabled={isSavingBatch}
+                      hitSlop={6}
+                      style={({ pressed }) => [
+                        styles.batchRemoveButton,
+                        pressed && styles.buttonPressed,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remover foto ${index + 1}`}
+                    >
+                      <SymbolView
+                        name="xmark"
+                        size={9}
+                        tintColor="#ffffff"
+                        fallback={<Text style={styles.batchRemoveFallback}>✕</Text>}
+                      />
+                    </Pressable>
+                  )}
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
         {/* Seletor de Lentes / Zoom + Ajuste Fino (- / +) */}
         <View style={styles.lensZoomContainer}>
           <Pressable
@@ -579,16 +727,35 @@ export function ClinicalCamera({
         </Text>
 
         <View style={styles.shutterRow}>
-          <View style={styles.sideControlSlot} />
+          <View style={styles.sideControlSlot}>
+            {latestBatchPhoto && onReviewPhotos && (
+              <Pressable
+                onPress={() => onReviewPhotos(batchCount - 1)}
+                disabled={isSavingBatch}
+                style={({ pressed }) => [styles.batchStackButton, pressed && styles.buttonPressed]}
+                accessibilityRole="button"
+                accessibilityLabel={`Revisar ${batchCount} fotos capturadas`}
+              >
+                <Image
+                  source={{ uri: latestBatchPhoto.tempUri }}
+                  style={styles.batchStackImage}
+                  contentFit="cover"
+                />
+                <View style={styles.batchStackBadge}>
+                  <Text style={styles.batchStackBadgeText}>{batchCount}</Text>
+                </View>
+              </Pressable>
+            )}
+          </View>
 
           <Pressable
             onPress={handleCapture}
-            disabled={!isCameraReady || isCapturing}
+            disabled={!isCameraReady || isCapturing || isSavingBatch}
             accessibilityRole="button"
             accessibilityLabel="Capturar foto clínica"
             style={({ pressed }) => [
               styles.shutterOuterRing,
-              (!isCameraReady || isCapturing) && styles.shutterDisabled,
+              (!isCameraReady || isCapturing || isSavingBatch) && styles.shutterDisabled,
               pressed && styles.shutterPressed,
             ]}
           >
@@ -740,6 +907,139 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.58)',
     alignItems: 'center',
     gap: 12,
+  },
+  batchTray: {
+    width: '100%',
+    backgroundColor: 'rgba(18, 18, 22, 0.82)',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  batchTrayHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  batchTrayInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  batchCountText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  reviewPillButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  reviewPillText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  saveBatchButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 18,
+    backgroundColor: '#0a7ea4',
+  },
+  saveBatchText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  saveBatchFallback: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  batchThumbTrack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 6,
+    paddingRight: 6,
+  },
+  batchThumbWrapper: {
+    position: 'relative',
+  },
+  batchThumbCard: {
+    width: 50,
+    height: 50,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    backgroundColor: '#1a1a1a',
+  },
+  batchThumbImage: {
+    width: '100%',
+    height: '100%',
+  },
+  batchRemoveButton: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#ef4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#000000',
+  },
+  batchRemoveFallback: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '700',
+    lineHeight: 12,
+  },
+  batchStackButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    overflow: 'visible',
+    borderWidth: 2,
+    borderColor: '#ffffff',
+    backgroundColor: '#1a1a1a',
+  },
+  batchStackImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 10,
+  },
+  batchStackBadge: {
+    position: 'absolute',
+    top: -7,
+    right: -7,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 5,
+    backgroundColor: '#0a7ea4',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#000000',
+  },
+  batchStackBadgeText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   lensZoomContainer: {
     flexDirection: 'row',

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image } from 'expo-image';
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Image, type ImageLoadEventData } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
@@ -7,9 +7,14 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
   type NativeScrollEvent,
@@ -27,7 +32,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { Spacing } from '@/constants/theme';
 import type { Photo } from '@/database';
 import { usePhotoRepository } from '@/hooks/use-photos';
-import { eliminarFoto } from '@/services/storage';
+import { eliminarFoto, obterTamanhoFoto } from '@/services/storage';
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 5;
@@ -76,22 +81,94 @@ function formatPhotoTimestamp(createdAt: string): string {
   return `${dateLabel} às ${timeLabel}`;
 }
 
+function formatFullDateTime(createdAt: string): string {
+  const photoDate = parseSqliteDate(createdAt);
+  return new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(photoDate);
+}
+
+function formatFileSize(bytes: number | null): string {
+  if (bytes === null || !Number.isFinite(bytes) || bytes < 0) return 'Indisponível';
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(0)} KB`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(2).replace('.', ',')} MB`;
+}
+
+function gcd(a: number, b: number): number {
+  let x = Math.abs(Math.round(a));
+  let y = Math.abs(Math.round(b));
+  while (y !== 0) {
+    const temp = y;
+    y = x % y;
+    x = temp;
+  }
+  return x || 1;
+}
+
+function formatAspectRatio(width: number | null, height: number | null): string {
+  if (!width || !height || width <= 0 || height <= 0) return 'Indisponível';
+
+  const orientation =
+    width === height ? 'Quadrada' : width > height ? 'Horizontal' : 'Vertical';
+
+  const ratio = width / height;
+  const knownRatios: { label: string; value: number }[] = [
+    { label: '1:1', value: 1 },
+    { label: '3:4', value: 3 / 4 },
+    { label: '4:3', value: 4 / 3 },
+    { label: '2:3', value: 2 / 3 },
+    { label: '3:2', value: 3 / 2 },
+    { label: '9:16', value: 9 / 16 },
+    { label: '16:9', value: 16 / 9 },
+    { label: '4:5', value: 4 / 5 },
+    { label: '5:4', value: 5 / 4 },
+    { label: '9:19.5', value: 9 / 19.5 },
+    { label: '19.5:9', value: 19.5 / 9 },
+  ];
+
+  const matched = knownRatios.find((item) => Math.abs(item.value - ratio) / item.value < 0.025);
+  if (matched) {
+    return `${matched.label} (${orientation})`;
+  }
+
+  const divisor = gcd(width, height);
+  return `${Math.round(width / divisor)}:${Math.round(height / divisor)} (${orientation})`;
+}
+
+function formatDimensions(width: number | null, height: number | null): string {
+  if (!width || !height || width <= 0 || height <= 0) return 'Indisponível';
+  const mp = (width * height) / 1_000_000;
+  const mpLabel = mp >= 0.1 ? ` • ${mp.toFixed(1).replace('.', ',')} MP` : '';
+  return `${Math.round(width)} × ${Math.round(height)} px${mpLabel}`;
+}
+
 interface ZoomablePhotoSlideProps {
+  photoId: number;
   uri: string;
   width: number;
   height: number;
   isActive: boolean;
   onToggleChrome: () => void;
   onZoomChange: (zoomed: boolean) => void;
+  onImageMeasured: (photoId: number, imgWidth: number, imgHeight: number) => void;
 }
 
 function ZoomablePhotoSlide({
+  photoId,
   uri,
   width,
   height,
   isActive,
   onToggleChrome,
   onZoomChange,
+  onImageMeasured,
 }: ZoomablePhotoSlideProps) {
   const [isZoomed, setIsZoomed] = useState(false);
 
@@ -121,6 +198,17 @@ function ZoomablePhotoSlide({
       setIsZoomed(false);
     }
   }, [isActive, savedScale, savedTranslateX, savedTranslateY, scale, translateX, translateY]);
+
+  const handleLoad = useCallback(
+    (event: ImageLoadEventData) => {
+      const sourceWidth = event.source?.width;
+      const sourceHeight = event.source?.height;
+      if (sourceWidth > 0 && sourceHeight > 0) {
+        onImageMeasured(photoId, sourceWidth, sourceHeight);
+      }
+    },
+    [onImageMeasured, photoId]
+  );
 
   const gesture = useMemo(() => {
     const pinch = Gesture.Pinch()
@@ -235,6 +323,7 @@ function ZoomablePhotoSlide({
             style={styles.fullImage}
             contentFit="contain"
             transition={120}
+            onLoad={handleLoad}
           />
         </Animated.View>
       </View>
@@ -266,6 +355,18 @@ export default function PhotoViewerScreen() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
 
+  // Modal de informações, descrição e tamanho da ferida
+  const [isInfoVisible, setIsInfoVisible] = useState(false);
+  const [descriptionDraft, setDescriptionDraft] = useState('');
+  const [woundSizeDraft, setWoundSizeDraft] = useState('');
+  const [isSavingDetails, setIsSavingDetails] = useState(false);
+  const [resolvedFileSizes, setResolvedFileSizes] = useState<Record<number, number | null>>({});
+  const [measuredDimensions, setMeasuredDimensions] = useState<
+    Record<number, { width: number; height: number }>
+  >({});
+
+  const descriptionInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const woundSizeInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const flatListRef = useRef<FlatList<Photo>>(null);
   const currentIndexRef = useRef(0);
 
@@ -329,6 +430,65 @@ export default function PhotoViewerScreen() {
   const currentPhoto = photos[currentIndex] ?? null;
   const hasPrevious = currentIndex > 0;
   const hasNext = currentIndex < photos.length - 1;
+
+  const handleImageMeasured = useCallback((measuredPhotoId: number, imgW: number, imgH: number) => {
+    setMeasuredDimensions((prev) => {
+      const existing = prev[measuredPhotoId];
+      if (existing && existing.width === imgW && existing.height === imgH) {
+        return prev;
+      }
+      return { ...prev, [measuredPhotoId]: { width: imgW, height: imgH } };
+    });
+  }, []);
+
+  const handleOpenInfoModal = useCallback(
+    async (focusField?: 'description' | 'woundSize') => {
+      if (!currentPhoto) return;
+      setDescriptionDraft(currentPhoto.description ?? '');
+      setWoundSizeDraft(currentPhoto.woundSize ?? '');
+      setIsInfoVisible(true);
+
+      if (focusField === 'description') {
+        setTimeout(() => descriptionInputRef.current?.focus(), 250);
+      } else if (focusField === 'woundSize') {
+        setTimeout(() => woundSizeInputRef.current?.focus(), 250);
+      }
+
+      if (currentPhoto.fileSize === null && resolvedFileSizes[currentPhoto.id] === undefined) {
+        const size = await obterTamanhoFoto(currentPhoto.uri);
+        setResolvedFileSizes((prev) => ({ ...prev, [currentPhoto.id]: size }));
+      }
+    },
+    [currentPhoto, resolvedFileSizes]
+  );
+
+  const handleCloseInfoModal = useCallback(() => {
+    if (isSavingDetails) return;
+    setIsInfoVisible(false);
+  }, [isSavingDetails]);
+
+  const handleSaveDetails = useCallback(async () => {
+    if (!currentPhoto || isSavingDetails) return;
+
+    try {
+      setIsSavingDetails(true);
+      const updated = await photoRepository.updateDetails(currentPhoto.id, {
+        description: descriptionDraft,
+        woundSize: woundSizeDraft,
+      });
+      if (updated) {
+        setPhotos((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item))
+        );
+      }
+      setIsInfoVisible(false);
+    } catch (error) {
+      console.error('Erro ao salvar dados da foto:', error);
+      Alert.alert('Erro', 'Não foi possível salvar os dados da foto.');
+    } finally {
+      setIsSavingDetails(false);
+    }
+  }, [currentPhoto, descriptionDraft, isSavingDetails, photoRepository, woundSizeDraft]);
 
   const updateIndexFromOffset = useCallback(
     (offsetX: number) => {
@@ -432,15 +592,17 @@ export default function PhotoViewerScreen() {
   const renderItem = useCallback(
     ({ item, index }: { item: Photo; index: number }) => (
       <ZoomablePhotoSlide
+        photoId={item.id}
         uri={item.uri}
         width={width}
         height={height}
         isActive={index === currentIndex}
         onToggleChrome={handleToggleChrome}
         onZoomChange={setIsZoomed}
+        onImageMeasured={handleImageMeasured}
       />
     ),
-    [currentIndex, handleToggleChrome, height, width]
+    [currentIndex, handleImageMeasured, handleToggleChrome, height, width]
   );
 
   const getItemLayout = useCallback(
@@ -463,6 +625,13 @@ export default function PhotoViewerScreen() {
     },
     [width]
   );
+
+  const displayWidth =
+    currentPhoto?.width ?? (currentPhoto ? measuredDimensions[currentPhoto.id]?.width ?? null : null);
+  const displayHeight =
+    currentPhoto?.height ?? (currentPhoto ? measuredDimensions[currentPhoto.id]?.height ?? null : null);
+  const displayFileSize =
+    currentPhoto?.fileSize ?? (currentPhoto ? resolvedFileSizes[currentPhoto.id] ?? null : null);
 
   return (
     <View style={styles.container}>
@@ -539,25 +708,42 @@ export default function PhotoViewerScreen() {
           </View>
 
           {currentPhoto ? (
-            <Pressable
-              onPress={handleRequestDeletePhoto}
-              disabled={isDeleting}
-              hitSlop={12}
-              accessibilityRole="button"
-              accessibilityLabel="Excluir foto"
-              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-            >
-              {isDeleting ? (
-                <ActivityIndicator size="small" color="#ffffff" />
-              ) : (
+            <View style={styles.headerRightActions}>
+              <Pressable
+                onPress={() => handleOpenInfoModal()}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Informações e descrição da foto"
+                style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+              >
                 <SymbolView
-                  name="trash"
+                  name="info.circle"
                   size={20}
                   tintColor="#ffffff"
-                  fallback={<Text style={styles.iconFallback}>🗑</Text>}
+                  fallback={<Text style={styles.iconFallback}>i</Text>}
                 />
-              )}
-            </Pressable>
+              </Pressable>
+
+              <Pressable
+                onPress={handleRequestDeletePhoto}
+                disabled={isDeleting}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Excluir foto"
+                style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+              >
+                {isDeleting ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <SymbolView
+                    name="trash"
+                    size={20}
+                    tintColor="#ffffff"
+                    fallback={<Text style={styles.iconFallback}>🗑</Text>}
+                  />
+                )}
+              </Pressable>
+            </View>
           ) : (
             <View style={styles.iconButtonPlaceholder} />
           )}
@@ -569,6 +755,62 @@ export default function PhotoViewerScreen() {
           pointerEvents="box-none"
           style={[styles.bottomOverlay, { paddingBottom: safeAreaInsets.bottom + Spacing.three }]}
         >
+          {/* Medição em cima e descrição completa embaixo */}
+          <View style={styles.clinicalOverlayContainer}>
+            <Pressable
+              onPress={() => handleOpenInfoModal('woundSize')}
+              accessibilityRole="button"
+              accessibilityLabel="Adicionar ou editar tamanho da ferida"
+              style={({ pressed }) => [
+                styles.woundSizePill,
+                Boolean(currentPhoto.woundSize?.trim()) && styles.quickActionPillFilled,
+                pressed && styles.pressed,
+              ]}
+            >
+              <SymbolView
+                name="ruler"
+                size={14}
+                tintColor={
+                  currentPhoto.woundSize?.trim() ? '#ffffff' : 'rgba(255, 255, 255, 0.85)'
+                }
+                fallback={<Text style={styles.quickActionIconFallback}>📏</Text>}
+              />
+              <Text style={styles.quickActionText}>
+                {currentPhoto.woundSize?.trim()
+                  ? `Medição: ${currentPhoto.woundSize.trim()}`
+                  : 'Adicionar tamanho da ferida'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => handleOpenInfoModal('description')}
+              accessibilityRole="button"
+              accessibilityLabel="Adicionar ou editar descrição"
+              style={({ pressed }) => [
+                styles.descriptionBox,
+                Boolean(currentPhoto.description?.trim()) && styles.quickActionPillFilled,
+                pressed && styles.pressed,
+              ]}
+            >
+              <SymbolView
+                name="text.alignleft"
+                size={14}
+                tintColor={
+                  currentPhoto.description?.trim() ? '#ffffff' : 'rgba(255, 255, 255, 0.85)'
+                }
+                fallback={<Text style={styles.quickActionIconFallback}>📝</Text>}
+              />
+              <Text
+                style={[
+                  styles.fullDescriptionText,
+                  !currentPhoto.description?.trim() && styles.descriptionPlaceholderText,
+                ]}
+              >
+                {currentPhoto.description?.trim() || 'Adicionar descrição'}
+              </Text>
+            </Pressable>
+          </View>
+
           <View style={styles.bottomRow}>
             <Pressable
               onPress={() => handleGoToIndex(currentIndex - 1)}
@@ -590,7 +832,7 @@ export default function PhotoViewerScreen() {
               />
             </Pressable>
 
-            <View style={styles.metaContainer}>
+            <Pressable onPress={() => handleOpenInfoModal()} style={styles.metaContainer}>
               <Text style={styles.timestampText}>
                 {formatPhotoTimestamp(currentPhoto.createdAt)}
               </Text>
@@ -599,7 +841,7 @@ export default function PhotoViewerScreen() {
                   Paciente: {patientName}
                 </Text>
               )}
-            </View>
+            </Pressable>
 
             <Pressable
               onPress={() => handleGoToIndex(currentIndex + 1)}
@@ -623,6 +865,197 @@ export default function PhotoViewerScreen() {
           </View>
         </View>
       )}
+
+      {/* Modal de Informações Técnicas e Descrição da Foto */}
+      <Modal
+        visible={isInfoVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={handleCloseInfoModal}
+      >
+        <KeyboardAvoidingView
+          style={styles.infoModalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={handleCloseInfoModal} />
+
+          <View
+            style={[
+              styles.infoSheet,
+              { paddingBottom: Math.max(safeAreaInsets.bottom, Spacing.three) },
+            ]}
+          >
+            <View style={styles.infoHandle} />
+
+            <View style={styles.infoSheetHeader}>
+              <Text style={styles.infoSheetTitle}>Informações da Foto</Text>
+              <Pressable
+                onPress={handleCloseInfoModal}
+                disabled={isSavingDetails}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Fechar informações"
+                style={({ pressed }) => [styles.infoCloseButton, pressed && styles.pressed]}
+              >
+                <SymbolView
+                  name="xmark"
+                  size={16}
+                  tintColor="#ffffff"
+                  fallback={<Text style={styles.infoCloseFallback}>✕</Text>}
+                />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.infoScrollContent}
+            >
+              {/* Descrição e Tamanho da Ferida */}
+              <View style={styles.infoSection}>
+                <Text style={styles.infoSectionTitle}>Registro Clínico</Text>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>Tamanho da Ferida</Text>
+                  <TextInput
+                    ref={woundSizeInputRef}
+                    style={styles.singleLineInput}
+                    placeholder="Ex: 3,5 × 2,0 cm (comp. × larg.)"
+                    placeholderTextColor="rgba(255, 255, 255, 0.45)"
+                    value={woundSizeDraft}
+                    onChangeText={setWoundSizeDraft}
+                    maxLength={80}
+                    editable={!isSavingDetails}
+                  />
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>Descrição</Text>
+                  <TextInput
+                    ref={descriptionInputRef}
+                    style={styles.descriptionInput}
+                    placeholder="Adicione observações sobre a lesão, evolução ou contexto..."
+                    placeholderTextColor="rgba(255, 255, 255, 0.45)"
+                    value={descriptionDraft}
+                    onChangeText={setDescriptionDraft}
+                    multiline
+                    numberOfLines={4}
+                    textAlignVertical="top"
+                    maxLength={500}
+                    editable={!isSavingDetails}
+                  />
+                </View>
+
+                <Pressable
+                  onPress={handleSaveDetails}
+                  disabled={isSavingDetails}
+                  style={({ pressed }) => [
+                    styles.saveDescriptionButton,
+                    pressed && !isSavingDetails && styles.pressed,
+                  ]}
+                >
+                  {isSavingDetails ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <Text style={styles.saveDescriptionText}>Salvar</Text>
+                  )}
+                </Pressable>
+              </View>
+
+              {/* Informações da Câmera */}
+              <View style={styles.infoSection}>
+                <Text style={styles.infoSectionTitle}>Câmera</Text>
+                <View style={styles.infoCard}>
+                  <View style={styles.infoRow}>
+                    <SymbolView
+                      name="camera"
+                      size={16}
+                      tintColor="#0a7ea4"
+                      fallback={<Text style={styles.infoIconFallback}>📷</Text>}
+                    />
+                    <View style={styles.infoRowContent}>
+                      <Text style={styles.infoRowLabel}>Configuração da Câmera</Text>
+                      <Text style={styles.infoRowValue}>
+                        {currentPhoto?.cameraInfo || 'Não registrada'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.infoRowDivider} />
+
+                  <View style={styles.infoRow}>
+                    <SymbolView
+                      name="calendar"
+                      size={16}
+                      tintColor="#0a7ea4"
+                      fallback={<Text style={styles.infoIconFallback}>📅</Text>}
+                    />
+                    <View style={styles.infoRowContent}>
+                      <Text style={styles.infoRowLabel}>Data e Hora</Text>
+                      <Text style={styles.infoRowValue}>
+                        {currentPhoto ? formatFullDateTime(currentPhoto.createdAt) : 'Indisponível'}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              {/* Proporções e Tamanho */}
+              <View style={styles.infoSection}>
+                <Text style={styles.infoSectionTitle}>Proporções e Arquivo</Text>
+                <View style={styles.infoCard}>
+                  <View style={styles.infoRow}>
+                    <SymbolView
+                      name="aspectratio"
+                      size={16}
+                      tintColor="#0a7ea4"
+                      fallback={<Text style={styles.infoIconFallback}>📐</Text>}
+                    />
+                    <View style={styles.infoRowContent}>
+                      <Text style={styles.infoRowLabel}>Proporção</Text>
+                      <Text style={styles.infoRowValue}>
+                        {formatAspectRatio(displayWidth, displayHeight)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.infoRowDivider} />
+
+                  <View style={styles.infoRow}>
+                    <SymbolView
+                      name="arrow.up.left.and.arrow.down.right"
+                      size={16}
+                      tintColor="#0a7ea4"
+                      fallback={<Text style={styles.infoIconFallback}>↔</Text>}
+                    />
+                    <View style={styles.infoRowContent}>
+                      <Text style={styles.infoRowLabel}>Dimensões</Text>
+                      <Text style={styles.infoRowValue}>
+                        {formatDimensions(displayWidth, displayHeight)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.infoRowDivider} />
+
+                  <View style={styles.infoRow}>
+                    <SymbolView
+                      name="internaldrive"
+                      size={16}
+                      tintColor="#0a7ea4"
+                      fallback={<Text style={styles.infoIconFallback}>💾</Text>}
+                    />
+                    <View style={styles.infoRowContent}>
+                      <Text style={styles.infoRowLabel}>Tamanho do Arquivo</Text>
+                      <Text style={styles.infoRowValue}>{formatFileSize(displayFileSize)}</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -677,6 +1110,11 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.three,
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
   },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
   iconButton: {
     width: 40,
     height: 40,
@@ -691,9 +1129,9 @@ const styles = StyleSheet.create({
   },
   iconFallback: {
     color: '#ffffff',
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '600',
-    lineHeight: 24,
+    lineHeight: 22,
   },
   headerCenter: {
     flex: 1,
@@ -717,7 +1155,74 @@ const styles = StyleSheet.create({
     right: 0,
     paddingTop: Spacing.three,
     paddingHorizontal: Spacing.three,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    backgroundColor: 'rgba(0, 0, 0, 0.58)',
+    gap: Spacing.two,
+  },
+  clinicalOverlayContainer: {
+    gap: Spacing.two,
+  },
+  woundSizePill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  descriptionBox: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  quickActionPillFilled: {
+    backgroundColor: 'rgba(10, 126, 164, 0.35)',
+    borderColor: '#0a7ea4',
+  },
+  quickActionIconFallback: {
+    fontSize: 13,
+  },
+  quickActionText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  fullDescriptionText: {
+    flex: 1,
+    color: '#ffffff',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  descriptionPlaceholderText: {
+    color: 'rgba(255, 255, 255, 0.8)',
+  },
+  fieldGroup: {
+    gap: 6,
+  },
+  fieldLabel: {
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  singleLineInput: {
+    borderRadius: Spacing.two,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    color: '#ffffff',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Platform.OS === 'ios' ? 12 : 10,
+    fontSize: 15,
   },
   bottomRow: {
     flexDirection: 'row',
@@ -755,6 +1260,128 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.78)',
     fontSize: 12,
     marginTop: 2,
+  },
+  infoModalBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+  },
+  infoSheet: {
+    maxHeight: '82%',
+    backgroundColor: '#16171a',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingTop: Spacing.two,
+    paddingHorizontal: Spacing.four,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.15)',
+  },
+  infoHandle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+    marginBottom: Spacing.three,
+  },
+  infoSheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.three,
+  },
+  infoSheetTitle: {
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  infoCloseButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  infoCloseFallback: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  infoScrollContent: {
+    gap: Spacing.four,
+    paddingBottom: Spacing.two,
+  },
+  infoSection: {
+    gap: Spacing.two,
+  },
+  infoSectionTitle: {
+    color: 'rgba(255, 255, 255, 0.65)',
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  descriptionInput: {
+    minHeight: 88,
+    borderRadius: Spacing.two,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    color: '#ffffff',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Platform.OS === 'ios' ? 12 : 10,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  saveDescriptionButton: {
+    alignSelf: 'flex-end',
+    minWidth: 140,
+    paddingVertical: 10,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Spacing.two,
+    backgroundColor: '#0a7ea4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveDescriptionText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  infoCard: {
+    borderRadius: Spacing.three,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
+  infoRowContent: {
+    flex: 1,
+    gap: 2,
+  },
+  infoRowLabel: {
+    color: 'rgba(255, 255, 255, 0.6)',
+    fontSize: 12,
+  },
+  infoRowValue: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  infoRowDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  infoIconFallback: {
+    fontSize: 15,
   },
   pressed: {
     opacity: 0.7,

@@ -577,6 +577,11 @@ export default function PhotoCompareScreen() {
               <Text style={styles.sideBadgeMeta}>
                 {formatShortDate(leftPhoto.createdAt)} • {leftZoomLabel.toFixed(1)}x
               </Text>
+              {Boolean(leftPhoto.woundSize?.trim()) && (
+                <Text style={styles.sideBadgeMeta} numberOfLines={1}>
+                  {leftPhoto.woundSize?.trim()}
+                </Text>
+              )}
             </Pressable>
 
             <Pressable
@@ -591,6 +596,11 @@ export default function PhotoCompareScreen() {
               <Text style={styles.sideBadgeMeta}>
                 {formatShortDate(rightPhoto.createdAt)} • {rightZoomLabel.toFixed(1)}x
               </Text>
+              {Boolean(rightPhoto.woundSize?.trim()) && (
+                <Text style={styles.sideBadgeMeta} numberOfLines={1}>
+                  {rightPhoto.woundSize?.trim()}
+                </Text>
+              )}
             </Pressable>
           </View>
         </View>
