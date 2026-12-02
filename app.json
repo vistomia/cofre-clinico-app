@@ -6,11 +6,11 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "cofreclinicoapp",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "splash": {
       "image": "./assets/images/logo.png",
       "resizeMode": "contain",
-      "backgroundColor": "#F4F9F8"
+      "backgroundColor": "#f2f7f6"
     },
     "ios": {
       "icon": "./assets/expo.icon"
@@ -37,7 +37,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F4F9F8",
+          "backgroundColor": "#f2f7f6",
           "image": "./assets/images/logo.png",
           "imageWidth": 200
         }

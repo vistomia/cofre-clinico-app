@@ -32,6 +32,7 @@ function mapRowToPatient(row: PatientRow): Patient {
     notes: row.notes,
     avatarUri: row.avatar_uri,
     consent: row.consent === 1,
+    isFavorite: row.is_favorite === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -78,8 +79,9 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
           diagnosis,
           notes,
           avatar_uri,
-          consent
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          consent,
+          is_favorite
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.name.trim(),
           input.medicalRecord.trim(),
@@ -89,6 +91,7 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
           normalizeOptionalText(input.notes),
           normalizeOptionalText(input.avatarUri),
           input.consent ? 1 : 0,
+          input.isFavorite ? 1 : 0,
         ]
       );
 
@@ -135,6 +138,10 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
       if (input.consent !== undefined) {
         fields.push('consent = ?');
         values.push(input.consent ? 1 : 0);
+      }
+      if (input.isFavorite !== undefined) {
+        fields.push('is_favorite = ?');
+        values.push(input.isFavorite ? 1 : 0);
       }
 
       if (fields.length === 0) {

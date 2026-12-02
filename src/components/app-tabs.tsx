@@ -1,17 +1,22 @@
 import { NativeTabs } from 'expo-router/native-tabs';
-import { useColorScheme } from 'react-native';
 
-import { Colors } from '@/constants/theme';
+import { AppPalette } from '@/constants/theme';
 
 export default function AppTabs() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
-
   return (
     <NativeTabs
-      backgroundColor={colors.background}
-      indicatorColor={colors.backgroundElement}
-      labelStyle={{ selected: { color: colors.text } }}>
+      backgroundColor={AppPalette.tabBarBackground}
+      indicatorColor={AppPalette.tabBarIndicator}
+      tintColor={AppPalette.tabBarTint}
+      iconColor={{
+        default: AppPalette.tabBarTint,
+        selected: AppPalette.tabBarTint,
+      }}
+      labelStyle={{
+        default: { color: AppPalette.tabBarTint },
+        selected: { color: AppPalette.tabBarTint, fontWeight: '700' },
+      }}
+    >
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Início</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon

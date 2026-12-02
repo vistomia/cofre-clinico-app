@@ -14,11 +14,11 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F4F9F8',
+    backgroundColor: '#f2f7f6',
   },
   title: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#006B66',
+    color: '#036259',
   },
 });

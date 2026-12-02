@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image } from 'expo-image';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import {
   ActivityIndicator,
   Alert,
@@ -18,13 +16,28 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BatchPhotosStrip } from '@/components/batch-photos-strip';
+import { ContactCardItem } from '@/components/contact-card-item';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { AppIcon } from '@/components/ui/app-icon';
+import { OutlinedTextField } from '@/components/ui/outlined-text-field';
 import { Spacing } from '@/constants/theme';
 import { useBatchCapture } from '@/context/batch-capture-context';
 import type { Patient } from '@/database';
 import { usePatientRepository, usePatients } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
+
+interface PickerContactEntry {
+  rowKey: string;
+  patient: Patient;
+}
+
+interface PickerContactSection {
+  key: string;
+  title: string;
+  isFavorites?: boolean;
+  data: PickerContactEntry[];
+}
 
 function formatBirthDate(value: string): string {
   const digits = value.replace(/\D/g, '').slice(0, 8);
@@ -69,7 +82,7 @@ export default function SelectContactScreen() {
     }
   }, [photos.length, router]);
 
-  const groupedPatients = useMemo(() => {
+  const groupedPatients = useMemo<PickerContactSection[]>(() => {
     const query = searchQuery.trim().toLowerCase();
     const filtered = query
       ? patients.filter(
@@ -80,8 +93,22 @@ export default function SelectContactScreen() {
       : patients;
 
     const sorted = [...filtered].sort((a, b) => a.name.localeCompare(b.name));
-    const groups: Record<string, Patient[]> = {};
+    const result: PickerContactSection[] = [];
 
+    const favorites = sorted.filter((p) => p.isFavorite);
+    if (favorites.length > 0) {
+      result.push({
+        key: 'favorites',
+        title: 'Favoritos',
+        isFavorites: true,
+        data: favorites.map((patient) => ({
+          rowKey: `fav_${patient.id}`,
+          patient,
+        })),
+      });
+    }
+
+    const groups: Record<string, Patient[]> = {};
     for (const patient of sorted) {
       const firstLetter = patient.name.trim().charAt(0).toUpperCase() || '#';
       if (!groups[firstLetter]) {
@@ -90,12 +117,18 @@ export default function SelectContactScreen() {
       groups[firstLetter].push(patient);
     }
 
-    return Object.keys(groups)
-      .sort()
-      .map((letter) => ({
+    for (const letter of Object.keys(groups).sort()) {
+      result.push({
+        key: `letter_${letter}`,
         title: letter,
-        data: groups[letter],
-      }));
+        data: groups[letter].map((patient) => ({
+          rowKey: `alpha_${patient.id}`,
+          patient,
+        })),
+      });
+    }
+
+    return result;
   }, [patients, searchQuery]);
 
   const handleSelectContact = useCallback(
@@ -193,15 +226,10 @@ export default function SelectContactScreen() {
         <View
           style={[
             styles.searchBar,
-            { backgroundColor: theme.text ? `${theme.text}10` : '#e5e5ea' },
+            { backgroundColor: theme.secondary },
           ]}
         >
-          <SymbolView
-            name="magnifyingglass"
-            size={18}
-            tintColor={theme.textSecondary}
-            fallback={<ThemedText style={styles.searchIconFallback}>🔍</ThemedText>}
-          />
+          <AppIcon name="magnifyingglass" size={18} color={theme.primary} />
           <TextInput
             style={[styles.searchInput, { color: theme.text }]}
             placeholder="Pesquisar contato ou prontuário"
@@ -219,12 +247,7 @@ export default function SelectContactScreen() {
               accessibilityLabel="Limpar pesquisa"
               style={({ pressed }) => [pressed && styles.pressed]}
             >
-              <SymbolView
-                name="xmark.circle.fill"
-                size={18}
-                tintColor={theme.textSecondary}
-                fallback={<ThemedText style={styles.clearFallback}>✕</ThemedText>}
-              />
+              <AppIcon name="xmark.circle.fill" size={18} color={theme.textSecondary} />
             </Pressable>
           )}
         </View>
@@ -235,87 +258,35 @@ export default function SelectContactScreen() {
         style={[styles.list, { backgroundColor: theme.background }]}
         contentContainerStyle={[
           styles.listContent,
-          { paddingBottom: Math.max(safeAreaInsets.bottom, Spacing.three) + 88 },
+          { paddingBottom: Math.max(safeAreaInsets.bottom, Spacing.three) + 96 },
         ]}
         sections={groupedPatients}
-        keyExtractor={(item) => String(item.id)}
+        keyExtractor={(item) => item.rowKey}
         keyboardShouldPersistTaps="handled"
-        stickySectionHeadersEnabled
+        stickySectionHeadersEnabled={false}
         showsVerticalScrollIndicator={false}
-        renderSectionHeader={({ section: { title } }) => (
-          <ThemedView style={[styles.sectionHeader, { backgroundColor: theme.background }]}>
+        renderSectionHeader={({ section }) => (
+          <View style={[styles.sectionHeader, { backgroundColor: theme.background }]}>
+            {section.isFavorites && (
+              <AppIcon name="star.fill" size={14} color={theme.primary} />
+            )}
             <ThemedText type="smallBold" style={styles.sectionHeaderText}>
-              {title}
+              {section.title}
             </ThemedText>
-          </ThemedView>
+          </View>
         )}
-        renderItem={({ item, index, section }) => {
-          const isLast = index === section.data.length - 1;
-          return (
-            <ThemedView style={styles.contactWrapper}>
-              <Pressable
-                onPress={() => handleSelectContact(item)}
-                style={({ pressed }) => [
-                  styles.contactItem,
-                  pressed && { backgroundColor: `${theme.text}10` },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={`Selecionar contato ${item.name}`}
-              >
-                <View
-                  style={[
-                    styles.avatarCircle,
-                    { backgroundColor: theme.text ? `${theme.text}15` : '#e5e5ea' },
-                  ]}
-                >
-                  {item.avatarUri ? (
-                    <Image
-                      source={{ uri: item.avatarUri }}
-                      style={styles.avatarImage}
-                      contentFit="cover"
-                    />
-                  ) : (
-                    <ThemedText style={styles.avatarInitials} type="smallBold">
-                      {item.name.charAt(0).toUpperCase()}
-                    </ThemedText>
-                  )}
-                </View>
-
-                <View style={styles.contactInfo}>
-                  <ThemedText style={styles.contactName} numberOfLines={1}>
-                    {item.name}
-                  </ThemedText>
-                  <ThemedText
-                    style={[styles.contactMeta, { color: theme.textSecondary }]}
-                    type="small"
-                    numberOfLines={1}
-                  >
-                    Prontuário: {item.medicalRecord}
-                  </ThemedText>
-                </View>
-
-                <SymbolView
-                  name="chevron.right"
-                  size={18}
-                  tintColor={theme.textSecondary}
-                  fallback={<ThemedText style={styles.chevronFallback}>›</ThemedText>}
-                />
-              </Pressable>
-
-              {!isLast && (
-                <View
-                  style={[
-                    styles.divider,
-                    { backgroundColor: theme.text ? `${theme.text}18` : '#c6c6c8' },
-                  ]}
-                />
-              )}
-            </ThemedView>
-          );
-        }}
+        renderItem={({ item, index, section }) => (
+          <ContactCardItem
+            patient={item.patient}
+            isFirst={index === 0}
+            isLast={index === section.data.length - 1}
+            onPress={() => handleSelectContact(item.patient)}
+            showChevron
+          />
+        )}
         ListEmptyComponent={
           loading ? (
-            <ActivityIndicator style={styles.loader} color="#0a7ea4" />
+            <ActivityIndicator style={styles.loader} color="#036259" />
           ) : (
             <View
               style={[
@@ -326,11 +297,10 @@ export default function SelectContactScreen() {
                 },
               ]}
             >
-              <SymbolView
+              <AppIcon
                 name="person.crop.circle.badge.questionmark"
                 size={40}
-                tintColor={theme.textSecondary}
-                fallback={<ThemedText style={styles.emptyIconFallback}>👤</ThemedText>}
+                color={theme.textSecondary}
               />
               <ThemedText type="smallBold" style={styles.emptyTitle}>
                 {trimmedQuery
@@ -352,12 +322,7 @@ export default function SelectContactScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Criar novo contato"
               >
-                <SymbolView
-                  name="person.badge.plus"
-                  size={18}
-                  tintColor="#ffffff"
-                  fallback={<ThemedText style={styles.buttonIconFallback}>+</ThemedText>}
-                />
+                <AppIcon name="person.badge.plus" size={18} color="#ffffff" />
                 <ThemedText style={styles.emptyCreateButtonText}>
                   {trimmedQuery ? `Criar contato "${trimmedQuery}"` : 'Criar novo contato'}
                 </ThemedText>
@@ -383,20 +348,15 @@ export default function SelectContactScreen() {
           style={({ pressed }) => [
             styles.footerCreateButton,
             {
-              backgroundColor: `${'#0a7ea4'}14`,
-              borderColor: '#0a7ea4',
+              backgroundColor: theme.secondary,
+              borderColor: '#036259',
             },
             pressed && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityLabel="Criar novo contato"
         >
-          <SymbolView
-            name="person.badge.plus"
-            size={18}
-            tintColor="#0a7ea4"
-            fallback={<ThemedText style={styles.footerCreateIconFallback}>+</ThemedText>}
-          />
+          <AppIcon name="person.badge.plus" size={18} color="#036259" />
           <ThemedText type="smallBold" style={styles.footerCreateText}>
             Criar novo contato
           </ThemedText>
@@ -433,141 +393,63 @@ export default function SelectContactScreen() {
               contentContainerStyle={styles.modalFormContent}
               keyboardShouldPersistTaps="handled"
             >
-              <View style={styles.fieldGroup}>
-                <ThemedText type="smallBold" style={styles.fieldLabel}>
-                  Nome Completo <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
-                </ThemedText>
-                <TextInput
-                  style={[
-                    styles.modalInput,
-                    {
-                      color: theme.text,
-                      backgroundColor: theme.backgroundElement,
-                      borderColor: `${theme.text}20`,
-                    },
-                  ]}
-                  placeholder="Ex: João da Silva"
-                  placeholderTextColor={theme.textSecondary}
-                  value={newName}
-                  onChangeText={setNewName}
-                  editable={!isCreating}
-                  autoFocus={!newName}
-                />
-              </View>
+              <OutlinedTextField
+                label="Nome completo"
+                required
+                value={newName}
+                onChangeText={setNewName}
+                autoCapitalize="words"
+                editable={!isCreating}
+                autoFocus={!newName}
+                surfaceBackgroundColor={theme.background}
+              />
 
-              <View style={styles.fieldRow}>
-                <View style={[styles.fieldGroup, { flex: 1 }]}>
-                  <ThemedText type="smallBold" style={styles.fieldLabel}>
-                    Prontuário <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
-                  </ThemedText>
-                  <TextInput
-                    style={[
-                      styles.modalInput,
-                      {
-                        color: theme.text,
-                        backgroundColor: theme.backgroundElement,
-                        borderColor: `${theme.text}20`,
-                      },
-                    ]}
-                    placeholder="Ex: 123456"
-                    placeholderTextColor={theme.textSecondary}
-                    value={newMedicalRecord}
-                    onChangeText={setNewMedicalRecord}
-                    keyboardType="numeric"
-                    editable={!isCreating}
-                  />
-                </View>
+              <OutlinedTextField
+                label="Prontuário"
+                required
+                value={newMedicalRecord}
+                onChangeText={setNewMedicalRecord}
+                keyboardType="numeric"
+                editable={!isCreating}
+                surfaceBackgroundColor={theme.background}
+              />
 
-                <View style={[styles.fieldGroup, { flex: 1 }]}>
-                  <ThemedText type="smallBold" style={styles.fieldLabel}>
-                    Data de Nasc.
-                  </ThemedText>
-                  <TextInput
-                    style={[
-                      styles.modalInput,
-                      {
-                        color: theme.text,
-                        backgroundColor: theme.backgroundElement,
-                        borderColor: `${theme.text}20`,
-                      },
-                    ]}
-                    placeholder="DD/MM/AAAA"
-                    placeholderTextColor={theme.textSecondary}
-                    value={newDob}
-                    onChangeText={(text) => setNewDob(formatBirthDate(text))}
-                    keyboardType="numeric"
-                    maxLength={10}
-                    editable={!isCreating}
-                  />
-                </View>
-              </View>
+              <OutlinedTextField
+                label="Data de nascimento"
+                leadingIcon="calendar"
+                value={newDob}
+                onChangeText={(text) => setNewDob(formatBirthDate(text))}
+                keyboardType="numeric"
+                maxLength={10}
+                editable={!isCreating}
+                surfaceBackgroundColor={theme.background}
+              />
 
-              <View style={styles.fieldGroup}>
-                <ThemedText type="smallBold" style={styles.fieldLabel}>
-                  Setor / Leito
-                </ThemedText>
-                <TextInput
-                  style={[
-                    styles.modalInput,
-                    {
-                      color: theme.text,
-                      backgroundColor: theme.backgroundElement,
-                      borderColor: `${theme.text}20`,
-                    },
-                  ]}
-                  placeholder="Ex: UTI 2 - Leito 04"
-                  placeholderTextColor={theme.textSecondary}
-                  value={newSector}
-                  onChangeText={setNewSector}
-                  editable={!isCreating}
-                />
-              </View>
+              <OutlinedTextField
+                label="Setor / Leito"
+                value={newSector}
+                onChangeText={setNewSector}
+                editable={!isCreating}
+                surfaceBackgroundColor={theme.background}
+              />
 
-              <View style={styles.fieldGroup}>
-                <ThemedText type="smallBold" style={styles.fieldLabel}>
-                  Diagnóstico Principal
-                </ThemedText>
-                <TextInput
-                  style={[
-                    styles.modalInput,
-                    {
-                      color: theme.text,
-                      backgroundColor: theme.backgroundElement,
-                      borderColor: `${theme.text}20`,
-                    },
-                  ]}
-                  placeholder="Ex: Pé Diabético"
-                  placeholderTextColor={theme.textSecondary}
-                  value={newDiagnosis}
-                  onChangeText={setNewDiagnosis}
-                  editable={!isCreating}
-                />
-              </View>
+              <OutlinedTextField
+                label="Diagnóstico principal"
+                value={newDiagnosis}
+                onChangeText={setNewDiagnosis}
+                editable={!isCreating}
+                surfaceBackgroundColor={theme.background}
+              />
 
-              <View style={styles.fieldGroup}>
-                <ThemedText type="smallBold" style={styles.fieldLabel}>
-                  Observações Iniciais
-                </ThemedText>
-                <TextInput
-                  style={[
-                    styles.modalInput,
-                    styles.modalTextArea,
-                    {
-                      color: theme.text,
-                      backgroundColor: theme.backgroundElement,
-                      borderColor: `${theme.text}20`,
-                    },
-                  ]}
-                  placeholder="Comorbidades, alergias, restrições..."
-                  placeholderTextColor={theme.textSecondary}
-                  value={newNotes}
-                  onChangeText={setNewNotes}
-                  multiline
-                  numberOfLines={3}
-                  textAlignVertical="top"
-                  editable={!isCreating}
-                />
-              </View>
+              <OutlinedTextField
+                label="Observações iniciais"
+                value={newNotes}
+                onChangeText={setNewNotes}
+                multiline
+                numberOfLines={3}
+                editable={!isCreating}
+                surfaceBackgroundColor={theme.background}
+              />
 
               <Pressable
                 onPress={() => setNewConsent((current) => !current)}
@@ -575,20 +457,15 @@ export default function SelectContactScreen() {
                 style={[
                   styles.consentBox,
                   {
-                    backgroundColor: newConsent ? '#0a7ea415' : theme.backgroundElement,
-                    borderColor: newConsent ? '#0a7ea4' : `${theme.text}20`,
+                    backgroundColor: newConsent ? theme.secondary : theme.background,
+                    borderColor: newConsent ? '#036259' : `${theme.personName}75`,
                   },
                 ]}
               >
-                <SymbolView
+                <AppIcon
                   name={newConsent ? 'checkmark.square.fill' : 'square'}
                   size={22}
-                  tintColor={newConsent ? '#0a7ea4' : theme.textSecondary}
-                  fallback={
-                    <ThemedText style={styles.checkboxFallback}>
-                      {newConsent ? '☑' : '☐'}
-                    </ThemedText>
-                  }
+                  color={newConsent ? '#036259' : theme.personName}
                 />
                 <ThemedText type="small" style={styles.consentText}>
                   Confirmo o consentimento LGPD do paciente (ou responsável) para registro
@@ -641,18 +518,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   topSection: {
-    paddingHorizontal: Spacing.four,
+    paddingHorizontal: 14,
     paddingTop: Spacing.two,
-    paddingBottom: Spacing.three,
+    paddingBottom: Spacing.two,
     gap: Spacing.three,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 12,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Platform.OS === 'ios' ? 10 : 6,
-    gap: Spacing.two,
+    borderRadius: 28,
+    paddingHorizontal: 16,
+    paddingVertical: Platform.OS === 'ios' ? 11 : 6,
+    gap: 10,
   },
   searchIconFallback: {
     fontSize: 16,
@@ -673,13 +550,16 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   sectionHeader: {
-    paddingHorizontal: Spacing.four,
-    paddingVertical: 4,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: '#c6c6c850',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 22,
+    paddingTop: 14,
+    paddingBottom: 8,
   },
   sectionHeaderText: {
-    fontSize: 14,
+    fontSize: 13,
+    letterSpacing: 0.2,
   },
   contactWrapper: {
     backgroundColor: 'transparent',
@@ -755,7 +635,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
     paddingHorizontal: Spacing.four,
     paddingVertical: 12,
     borderRadius: 12,
@@ -790,12 +670,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   footerCreateIconFallback: {
-    color: '#0a7ea4',
+    color: '#036259',
     fontSize: 18,
     fontWeight: '700',
   },
   footerCreateText: {
-    color: '#0a7ea4',
+    color: '#036259',
     fontSize: 15,
   },
   modalBackdrop: {
@@ -869,7 +749,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   modalPrimaryButton: {
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
   },
   modalPrimaryText: {
     color: '#ffffff',

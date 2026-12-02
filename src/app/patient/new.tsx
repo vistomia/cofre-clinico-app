@@ -1,11 +1,21 @@
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { AppIcon } from '@/components/ui/app-icon';
+import { OutlinedTextField } from '@/components/ui/outlined-text-field';
 import { Spacing } from '@/constants/theme';
 import { usePatientRepository } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
@@ -30,7 +40,6 @@ export default function NewPatientScreen() {
   const router = useRouter();
   const patientRepository = usePatientRepository();
 
-  // Estados do formulário
   const [name, setName] = useState('');
   const [medicalRecord, setMedicalRecord] = useState('');
   const [dob, setDob] = useState('');
@@ -38,13 +47,11 @@ export default function NewPatientScreen() {
   const [diagnosis, setDiagnosis] = useState('');
   const [notes, setNotes] = useState('');
   const [consent, setConsent] = useState(false);
+  const [isFavorite, setIsFavorite] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Validação (Nome, Prontuário e Consentimento LGPD são obrigatórios)
-  const isFormValid = 
-    name.trim().length > 0 && 
-    medicalRecord.trim().length > 0 && 
-    consent === true;
+  const isFormValid =
+    name.trim().length > 0 && medicalRecord.trim().length > 0 && consent === true;
 
   const handleSave = async () => {
     if (!isFormValid || isSaving) return;
@@ -59,252 +66,339 @@ export default function NewPatientScreen() {
         diagnosis,
         notes,
         consent,
+        isFavorite,
       });
       router.back();
     } catch (error) {
-      console.error('Erro ao salvar paciente:', error);
-      Alert.alert('Erro', 'Não foi possível salvar o paciente. Tente novamente.');
+      console.error('Erro ao salvar contato:', error);
+      Alert.alert('Erro', 'Não foi possível salvar o contato. Tente novamente.');
     } finally {
       setIsSaving(false);
     }
   };
 
   return (
-    <ThemedView style={styles.screenWrapper}>
-      <ScrollView
-        style={[styles.scrollView, { backgroundColor: theme.background }]}
-        contentContainerStyle={[
-          styles.contentContainer, 
-          { paddingTop: safeAreaInsets.top + Spacing.four, paddingBottom: safeAreaInsets.bottom + 120 }
+    <ThemedView style={[styles.screenWrapper, { backgroundColor: theme.background }]}>
+      {/* Barra superior baseada em b.jpeg: Fechar, Título, Favorito e Salvar */}
+      <View
+        style={[
+          styles.topBar,
+          {
+            paddingTop: safeAreaInsets.top + 8,
+            backgroundColor: theme.background,
+            borderBottomColor: theme.secondary,
+          },
         ]}
       >
-        <ThemedView style={styles.header}>
-          <ThemedText type="title">Novo Paciente</ThemedText>
-        </ThemedView>
-
-        {/* Avatar / Foto do Rosto */}
-        <ThemedView style={styles.avatarSection}>
-          <Pressable style={[styles.avatarCircle, { backgroundColor: theme.text ? `${theme.text}10` : '#fff' }]}>
-            <SymbolView name="camera.fill" size={32} tintColor={theme.text ? `${theme.text}60` : '#8e8e93'} />
-          </Pressable>
-          <ThemedText style={styles.avatarLabel} type="default">Adicionar Foto</ThemedText>
-        </ThemedView>
-
-        <ThemedView style={styles.formContainer}>
-          <ThemedView style={styles.inputGroup}>
-            <ThemedText type="smallBold" style={styles.label}>
-              Nome Completo <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
-            </ThemedText>
-            <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
-              <SymbolView name="person" size={20} tintColor={theme.text ? `${theme.text}60` : '#8e8e93'} />
-              <TextInput
-                style={[styles.input, { color: theme.text }]}
-                placeholder="Ex: João da Silva"
-                placeholderTextColor={theme.text ? `${theme.text}60` : '#8e8e93'}
-                value={name}
-                onChangeText={setName}
-              />
-            </ThemedView>
-          </ThemedView>
-
-          <ThemedView style={styles.row}>
-            <ThemedView style={[styles.inputGroup, { flex: 1 }]}>
-              <ThemedText type="smallBold" style={styles.label}>
-                Prontuário <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
-              </ThemedText>
-              <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
-                <SymbolView name="doc.text" size={20} tintColor={theme.text ? `${theme.text}60` : '#8e8e93'} />
-                <TextInput
-                  style={[styles.input, { color: theme.text }]}
-                  placeholder="Ex: 123456"
-                  placeholderTextColor={theme.text ? `${theme.text}60` : '#8e8e93'}
-                  value={medicalRecord}
-                  onChangeText={setMedicalRecord}
-                  keyboardType="numeric"
-                />
-              </ThemedView>
-            </ThemedView>
-
-            <ThemedView style={[styles.inputGroup, { flex: 1 }]}>
-              <ThemedText type="smallBold" style={styles.label}>Data de Nasc.</ThemedText>
-              <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
-                <SymbolView name="calendar" size={20} tintColor={theme.text ? `${theme.text}60` : '#8e8e93'} />
-                <TextInput
-                  style={[styles.input, { color: theme.text }]}
-                  placeholder="DD/MM/AAAA"
-                  placeholderTextColor={theme.text ? `${theme.text}60` : '#8e8e93'}
-                  value={dob}
-                  onChangeText={(text) => setDob(formatBirthDate(text))}
-                  keyboardType="numeric"
-                  maxLength={10}
-                />
-              </ThemedView>
-            </ThemedView>
-          </ThemedView>
-          <ThemedView style={styles.inputGroup}>
-            <ThemedText type="smallBold" style={styles.label}>Setor / Leito</ThemedText>
-            <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
-              <SymbolView name="bed.double" size={20} tintColor={theme.text ? `${theme.text}60` : '#8e8e93'} />
-              <TextInput
-                style={[styles.input, { color: theme.text }]}
-                placeholder="Ex: UTI 2 - Leito 04"
-                placeholderTextColor={theme.text ? `${theme.text}60` : '#8e8e93'}
-                value={sector}
-                onChangeText={setSector}
-              />
-            </ThemedView>
-          </ThemedView>
-
-          <ThemedView style={styles.inputGroup}>
-            <ThemedText type="smallBold" style={styles.label}>Diagnóstico Principal</ThemedText>
-            <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
-              <SymbolView name="cross.case" size={20} tintColor={theme.text ? `${theme.text}60` : '#8e8e93'} />
-              <TextInput
-                style={[styles.input, { color: theme.text }]}
-                placeholder="Ex: Pé Diabético"
-                placeholderTextColor={theme.text ? `${theme.text}60` : '#8e8e93'}
-                value={diagnosis}
-                onChangeText={setDiagnosis}
-              />
-            </ThemedView>
-          </ThemedView>
-
-          <ThemedView style={styles.inputGroup}>
-            <ThemedText type="smallBold" style={styles.label}>Observações Iniciais</ThemedText>
-            <ThemedView style={[styles.inputAreaWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
-              <TextInput
-                style={[styles.textArea, { color: theme.text }]}
-                placeholder="Comorbidades, alergias, restrições..."
-                placeholderTextColor={theme.text ? `${theme.text}60` : '#8e8e93'}
-                value={notes}
-                onChangeText={setNotes}
-                multiline
-                numberOfLines={4}
-                textAlignVertical="top"
-              />
-            </ThemedView>
-          </ThemedView>
-
-          {/* TERMO DE CONSENTIMENTO (LGPD) */}
-          <Pressable 
-            style={[styles.consentBox, { backgroundColor: consent ? '#0a7ea415' : (theme.text ? `${theme.text}05` : '#f9f9f9'), borderColor: consent ? '#0a7ea4' : (theme.text ? `${theme.text}20` : '#e5e5ea') }]}
-            onPress={() => setConsent(!consent)}
+        <View style={styles.topBarLeft}>
+          <Pressable
+            onPress={() => router.back()}
+            disabled={isSaving}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Fechar"
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
           >
-            <SymbolView 
-              name={consent ? "checkmark.square.fill" : "square"} 
-              size={24} 
-              tintColor={consent ? "#0a7ea4" : (theme.text ? `${theme.text}60` : '#8e8e93')} 
-            />
-            <ThemedText style={styles.consentText}>
-              Confirmo que o paciente (ou responsável) foi informado e consentiu com o registro fotográfico de suas lesões exclusivamente para acompanhamento clínico. <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
-            </ThemedText>
+            <AppIcon name="xmark" size={22} color={theme.text} />
           </Pressable>
 
-        </ThemedView>
-      </ScrollView>
+          <ThemedText style={[styles.topBarTitle, { color: theme.text }]} numberOfLines={1}>
+            Novo contato
+          </ThemedText>
+        </View>
 
-      {/* Botão Flutuante de Salvar */}
-      <Pressable 
-        onPress={handleSave}
-        disabled={!isFormValid || isSaving}
-        style={({ pressed }) => [
-          styles.saveButton,
-          { bottom: safeAreaInsets.bottom + Spacing.four },
-          { backgroundColor: isFormValid && !isSaving ? '#0a7ea4' : (theme.text ? `${theme.text}30` : '#d1d1d6') },
-          pressed && isFormValid && !isSaving && styles.saveButtonPressed
-        ]}
+        <View style={styles.topBarRight}>
+          <Pressable
+            onPress={() => setIsFavorite((current) => !current)}
+            disabled={isSaving}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={
+              isFavorite ? 'Remover dos favoritos' : 'Marcar como favorito'
+            }
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+          >
+            <AppIcon
+              name={isFavorite ? 'star.fill' : 'star'}
+              size={22}
+              color={isFavorite ? theme.primary : `${theme.primary}80`}
+            />
+          </Pressable>
+
+          <Pressable
+            onPress={handleSave}
+            disabled={!isFormValid || isSaving}
+            accessibilityRole="button"
+            accessibilityLabel="Salvar contato"
+            style={({ pressed }) => [
+              styles.savePillButton,
+              { backgroundColor: theme.primary },
+              (!isFormValid || isSaving) && styles.savePillDisabled,
+              pressed && isFormValid && !isSaving && styles.pressed,
+            ]}
+          >
+            {isSaving ? (
+              <ActivityIndicator size="small" color="#ffffff" />
+            ) : (
+              <ThemedText style={styles.savePillText}>Salvar</ThemedText>
+            )}
+          </Pressable>
+        </View>
+      </View>
+
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <SymbolView name="checkmark" size={24} tintColor="#ffffff" />
-        <ThemedText style={styles.saveButtonText}>
-          {isSaving ? 'Salvando...' : 'Salvar Paciente'}
-        </ThemedText>
-      </Pressable>
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.contentContainer,
+            { paddingBottom: safeAreaInsets.bottom + Spacing.six },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Avatar */}
+          <View style={styles.avatarSection}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.avatarCircle,
+                { backgroundColor: theme.secondary },
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Adicionar foto do contato"
+            >
+              <AppIcon name="camera.fill" size={30} color={theme.primary} />
+            </Pressable>
+            <ThemedText type="small" style={[styles.avatarLabel, { color: theme.personName }]}>
+              Adicionar foto
+            </ThemedText>
+          </View>
+
+          {/* Campos limpos com rótulo flutuante na borda */}
+          <View style={styles.formContainer}>
+            <OutlinedTextField
+              label="Nome completo"
+              required
+              value={name}
+              onChangeText={setName}
+              autoCapitalize="words"
+              returnKeyType="next"
+              editable={!isSaving}
+            />
+
+            <OutlinedTextField
+              label="Prontuário"
+              required
+              value={medicalRecord}
+              onChangeText={setMedicalRecord}
+              keyboardType="numeric"
+              returnKeyType="next"
+              editable={!isSaving}
+            />
+
+            <OutlinedTextField
+              label="Data de nascimento"
+              leadingIcon="calendar"
+              value={dob}
+              onChangeText={(text) => setDob(formatBirthDate(text))}
+              keyboardType="numeric"
+              maxLength={10}
+              returnKeyType="next"
+              editable={!isSaving}
+            />
+
+            <OutlinedTextField
+              label="Setor / Leito"
+              value={sector}
+              onChangeText={setSector}
+              returnKeyType="next"
+              editable={!isSaving}
+            />
+
+            <OutlinedTextField
+              label="Diagnóstico principal"
+              value={diagnosis}
+              onChangeText={setDiagnosis}
+              returnKeyType="next"
+              editable={!isSaving}
+            />
+
+            <OutlinedTextField
+              label="Observações iniciais"
+              value={notes}
+              onChangeText={setNotes}
+              multiline
+              numberOfLines={4}
+              editable={!isSaving}
+            />
+
+            {/* Termo de Consentimento LGPD */}
+            <Pressable
+              style={({ pressed }) => [
+                styles.consentBox,
+                {
+                  backgroundColor: consent ? theme.secondary : theme.background,
+                  borderColor: consent ? theme.primary : `${theme.personName}75`,
+                  borderWidth: consent ? 1.5 : 1,
+                },
+                pressed && styles.pressed,
+              ]}
+              onPress={() => setConsent((current) => !current)}
+              disabled={isSaving}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: consent }}
+            >
+              <AppIcon
+                name={consent ? 'checkmark.square.fill' : 'square'}
+                size={22}
+                color={consent ? theme.primary : theme.personName}
+              />
+              <ThemedText type="small" style={[styles.consentText, { color: theme.text }]}>
+                Confirmo que o paciente (ou responsável) consentiu com o registro fotográfico
+                clínico (LGPD). <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
+              </ThemedText>
+            </Pressable>
+
+            {/* Botão Salvar no final do formulário */}
+            <Pressable
+              onPress={handleSave}
+              disabled={!isFormValid || isSaving}
+              accessibilityRole="button"
+              accessibilityLabel="Salvar contato"
+              style={({ pressed }) => [
+                styles.bottomSaveButton,
+                { backgroundColor: theme.primary },
+                (!isFormValid || isSaving) && styles.savePillDisabled,
+                pressed && isFormValid && !isSaving && styles.pressed,
+              ]}
+            >
+              {isSaving ? (
+                <ActivityIndicator size="small" color="#ffffff" />
+              ) : (
+                <>
+                  <AppIcon name="checkmark" size={20} color="#ffffff" />
+                  <ThemedText style={styles.bottomSaveButtonText}>Salvar contato</ThemedText>
+                </>
+              )}
+            </Pressable>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  screenWrapper: { flex: 1 },
-  scrollView: { flex: 1 },
-  contentContainer: { paddingHorizontal: Spacing.four },
-  header: { marginBottom: Spacing.two },
-  
-  // Avatar
-  avatarSection: { alignItems: 'center', marginBottom: Spacing.six, gap: Spacing.two },
-  avatarCircle: { width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
-  avatarLabel: { fontSize: 14, opacity: 0.7 },
-
-  formContainer: { gap: Spacing.four },
-  sectionTitle: { fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5 },
-  row: { flexDirection: 'row', gap: Spacing.three },
-  
-  inputGroup: { gap: Spacing.two },
-  label: { fontSize: 15, opacity: 0.9, marginLeft: 4 },
-  requiredAsterisk: { color: '#ef4444' },
-  
-  inputWrapper: {
+  screenWrapper: {
+    flex: 1,
+  },
+  flex: {
+    flex: 1,
+  },
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: Spacing.three,
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Platform.OS === 'ios' ? 12 : 8,
-    gap: Spacing.three,
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 8,
   },
-  input: {
+  topBarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     flex: 1,
-    fontSize: 16,
-    paddingVertical: 0,
   },
-  
-  inputAreaWrapper: {
-    borderRadius: Spacing.three,
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.three,
+  topBarTitle: {
+    fontSize: 20,
+    fontWeight: '600',
   },
-  textArea: {
-    fontSize: 16,
-    minHeight: 80,
+  topBarRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-
-  // Consentimento
+  iconButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  savePillButton: {
+    minWidth: 84,
+    height: 38,
+    paddingHorizontal: 20,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  savePillDisabled: {
+    opacity: 0.42,
+  },
+  savePillText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  contentContainer: {
+    paddingHorizontal: 20,
+    paddingTop: Spacing.four,
+  },
+  avatarSection: {
+    alignItems: 'center',
+    marginBottom: Spacing.four,
+    gap: Spacing.two,
+  },
+  avatarCircle: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarLabel: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  formContainer: {
+    gap: 14,
+  },
   consentBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    padding: Spacing.four,
-    borderRadius: Spacing.three,
-    borderWidth: 1,
-    gap: Spacing.three,
-    marginTop: Spacing.two,
+    padding: 14,
+    borderRadius: 8,
+    gap: 12,
+    marginTop: 6,
   },
   consentText: {
     flex: 1,
-    fontSize: 14,
-    lineHeight: 20,
-    opacity: 0.9,
+    fontSize: 13,
+    lineHeight: 19,
   },
-  
-  saveButton: {
-    position: 'absolute',
-    left: Spacing.four,
-    right: Spacing.four,
+  requiredAsterisk: {
+    color: '#d94343',
+  },
+  bottomSaveButton: {
+    marginTop: Spacing.two,
+    height: 52,
+    borderRadius: 26,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: Spacing.four,
-    paddingVertical: Spacing.four,
-    gap: Spacing.two,
-    ...Platform.select({
-      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 4.65 },
-      android: { elevation: 6 },
-    }),
+    gap: 8,
   },
-  saveButtonPressed: {
-    transform: [{ scale: 0.98 }],
-    opacity: 0.9,
-  },
-  saveButtonText: {
+  bottomSaveButtonText: {
     color: '#ffffff',
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '600',
+  },
+  pressed: {
+    opacity: 0.72,
   },
 });

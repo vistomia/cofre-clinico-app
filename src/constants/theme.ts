@@ -1,27 +1,41 @@
 /**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://unistyl.es/), etc.
+ * Paleta de cores oficial do Cofre Clínico.
  */
 
 import '@/global.css';
 
 import { Platform } from 'react-native';
 
+export const AppPalette = {
+  primary: '#036259',
+  secondary: '#d3e7e7',
+  background: '#f2f7f6',
+  text: '#036259',
+  personName: '#25776f',
+  textSecondary: '#25776f',
+  tabBarBackground: '#d9e7e6',
+  tabBarTint: '#036259',
+  tabBarIndicator: '#c5dcd9',
+  surfaceSelected: '#c5dcd9',
+} as const;
+
+const appTheme = {
+  text: AppPalette.text,
+  personName: AppPalette.personName,
+  primary: AppPalette.primary,
+  secondary: AppPalette.secondary,
+  background: AppPalette.background,
+  backgroundElement: AppPalette.secondary,
+  backgroundSelected: AppPalette.surfaceSelected,
+  textSecondary: AppPalette.textSecondary,
+  tabBarBackground: AppPalette.tabBarBackground,
+  tabBarTint: AppPalette.tabBarTint,
+  tabBarIndicator: AppPalette.tabBarIndicator,
+} as const;
+
 export const Colors = {
-  light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
-  },
-  dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
-  },
+  light: appTheme,
+  dark: appTheme,
 } as const;
 
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;

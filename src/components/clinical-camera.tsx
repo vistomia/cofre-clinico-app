@@ -11,7 +11,6 @@ import * as Device from 'expo-device';
 import { Image } from 'expo-image';
 import { useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { SymbolView } from 'expo-symbols';
 import {
   ActivityIndicator,
   Alert,
@@ -25,6 +24,8 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { AppIcon } from '@/components/ui/app-icon';
 
 type ClinicalFlashMode = Extract<FlashMode, 'off' | 'on' | 'auto'>;
 
@@ -391,23 +392,13 @@ export function ClinicalCamera({
               accessibilityRole="button"
               accessibilityLabel="Fechar câmera"
             >
-              <SymbolView
-                name="xmark"
-                size={20}
-                tintColor="#ffffff"
-                fallback={<Text style={styles.iconFallbackText}>✕</Text>}
-              />
+              <AppIcon name="xmark" size={20} color="#ffffff" />
             </Pressable>
           </View>
         )}
 
         <View style={styles.permissionBody}>
-          <SymbolView
-            name="camera.fill"
-            size={48}
-            tintColor="#ffffff"
-            fallback={<Text style={styles.permissionEmoji}>📷</Text>}
-          />
+          <AppIcon name="camera.fill" size={48} color="#ffffff" />
           <Text style={styles.permissionTitle}>Acesso à Câmera Necessário</Text>
           <Text style={styles.permissionDescription}>
             O Cofre Clínico precisa da câmera para registrar fotos de lesões diretamente no sandbox
@@ -481,12 +472,7 @@ export function ClinicalCamera({
             accessibilityRole="button"
             accessibilityLabel="Fechar câmera"
           >
-            <SymbolView
-              name="xmark"
-              size={20}
-              tintColor="#ffffff"
-              fallback={<Text style={styles.iconFallbackText}>✕</Text>}
-            />
+            <AppIcon name="xmark" size={20} color="#ffffff" />
           </Pressable>
         ) : (
           <View style={styles.zoomBadge}>
@@ -512,15 +498,10 @@ export function ClinicalCamera({
             accessibilityRole="button"
             accessibilityLabel={`Flash: ${FLASH_LABELS[flash]}`}
           >
-            <SymbolView
+            <AppIcon
               name={FLASH_SYMBOLS[flash]}
               size={16}
-              tintColor={isFlashHighlighted ? '#FFD60A' : '#ffffff'}
-              fallback={
-                <Text style={[styles.flashFallback, isFlashHighlighted && styles.activeText]}>
-                  ⚡
-                </Text>
-              }
+              color={isFlashHighlighted ? '#FFD60A' : '#ffffff'}
             />
             <Text style={[styles.pillButtonText, isFlashHighlighted && styles.activeText]}>
               {FLASH_LABELS[flash]}
@@ -540,13 +521,10 @@ export function ClinicalCamera({
               showGrid ? 'Ocultar grade de alinhamento' : 'Mostrar grade de alinhamento'
             }
           >
-            <SymbolView
+            <AppIcon
               name="grid"
               size={18}
-              tintColor={showGrid ? '#FFD60A' : '#ffffff'}
-              fallback={
-                <Text style={[styles.iconFallbackText, showGrid && styles.activeText]}>#</Text>
-              }
+              color={showGrid ? '#FFD60A' : '#ffffff'}
             />
           </Pressable>
         </View>
@@ -596,12 +574,7 @@ export function ClinicalCamera({
                     <ActivityIndicator size="small" color="#ffffff" />
                   ) : (
                     <>
-                      <SymbolView
-                        name="checkmark"
-                        size={14}
-                        tintColor="#ffffff"
-                        fallback={<Text style={styles.saveBatchFallback}>✓</Text>}
-                      />
+                      <AppIcon name="checkmark" size={14} color="#ffffff" />
                       <Text style={styles.saveBatchText}>{resolvedSaveLabel}</Text>
                     </>
                   )}
@@ -644,12 +617,7 @@ export function ClinicalCamera({
                       accessibilityRole="button"
                       accessibilityLabel={`Remover foto ${index + 1}`}
                     >
-                      <SymbolView
-                        name="xmark"
-                        size={9}
-                        tintColor="#ffffff"
-                        fallback={<Text style={styles.batchRemoveFallback}>✕</Text>}
-                      />
+                      <AppIcon name="xmark" size={11} color="#ffffff" />
                     </Pressable>
                   )}
                 </View>
@@ -772,11 +740,10 @@ export function ClinicalCamera({
               accessibilityRole="button"
               accessibilityLabel="Alternar câmera frontal e traseira"
             >
-              <SymbolView
+              <AppIcon
                 name="arrow.triangle.2.circlepath.camera.fill"
                 size={24}
-                tintColor="#ffffff"
-                fallback={<Text style={styles.iconFallbackText}>↻</Text>}
+                color="#ffffff"
               />
             </Pressable>
           </View>
@@ -953,7 +920,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 18,
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
   },
   saveBatchText: {
     color: '#ffffff',
@@ -1029,7 +996,7 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     paddingHorizontal: 5,
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
@@ -1184,7 +1151,7 @@ const styles = StyleSheet.create({
   },
   permissionButton: {
     marginTop: 8,
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
     paddingVertical: 14,
     paddingHorizontal: 24,
     borderRadius: 12,

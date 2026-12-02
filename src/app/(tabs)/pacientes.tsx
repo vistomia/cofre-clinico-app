@@ -1,67 +1,45 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
-import { 
+import {
   ActivityIndicator,
-  Platform, 
-  Pressable, 
-  SectionList, 
-  StyleSheet, 
-  TextInput 
+  Alert,
+  Platform,
+  Pressable,
+  SectionList,
+  StyleSheet,
+  TextInput,
+  View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ContactCardItem } from '@/components/contact-card-item';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { AppIcon } from '@/components/ui/app-icon';
 import { Fab } from '@/components/ui/fab';
 import { BottomTabInset, Spacing } from '@/constants/theme';
 import type { Patient } from '@/database';
 import { usePatients } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
 
-interface ContactItemProps {
+interface ContactRowEntry {
+  rowKey: string;
   patient: Patient;
-  isLast: boolean;
-  theme: ReturnType<typeof useTheme>;
-  onPress: () => void;
 }
 
-function ContactItem({ patient, isLast, theme, onPress }: ContactItemProps) {
-  return (
-    <ThemedView style={styles.contactWrapper}>
-      <Pressable 
-        style={({ pressed }) => [
-          styles.contactItem,
-          pressed && { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }
-        ]}
-        onPress={onPress}
-      >
-        <ThemedView style={[styles.avatarCircle, { backgroundColor: theme.text ? `${theme.text}15` : '#e5e5ea' }]}>
-          <ThemedText style={styles.avatarInitials} type="defaultSemiBold">
-            {patient.name.charAt(0).toUpperCase()}
-          </ThemedText>
-        </ThemedView>
-        <ThemedView style={styles.contactInfo}>
-          <ThemedText style={styles.contactName} type="default">{patient.name}</ThemedText>
-          <ThemedText style={styles.contactMeta} type="small">
-            Prontuário: {patient.medicalRecord}
-          </ThemedText>
-        </ThemedView>
-      </Pressable>
-      {!isLast && (
-        <ThemedView style={[styles.divider, { backgroundColor: theme.text ? `${theme.text}20` : '#c6c6c8' }]} />
-      )}
-    </ThemedView>
-  );
+interface ContactSection {
+  key: string;
+  title: string;
+  isFavorites?: boolean;
+  data: ContactRowEntry[];
 }
 
-// --- TELA PRINCIPAL ---
-export default function TabTwoScreen() {
+export default function ContactsScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const theme = useTheme();
-  const router = useRouter(); 
-  const { patients, loading, loadPatients } = usePatients();
-  
+  const router = useRouter();
+  const { patients, loading, loadPatients, updatePatient } = usePatients();
+
   const [searchQuery, setSearchQuery] = useState('');
 
   useFocusEffect(
@@ -70,12 +48,19 @@ export default function TabTwoScreen() {
     }, [loadPatients])
   );
 
-  const insets = {
-    ...safeAreaInsets,
-    bottom: safeAreaInsets.bottom + BottomTabInset + Spacing.three,
-  };
+  const handleToggleFavorite = useCallback(
+    async (patient: Patient) => {
+      try {
+        await updatePatient(patient.id, { isFavorite: !patient.isFavorite });
+      } catch (error) {
+        console.error('Erro ao atualizar favorito do contato:', error);
+        Alert.alert('Erro', 'Não foi possível atualizar os favoritos.');
+      }
+    },
+    [updatePatient]
+  );
 
-  const groupedPatients = useMemo(() => {
+  const sections = useMemo<ContactSection[]>(() => {
     const query = searchQuery.trim().toLowerCase();
     const filtered = query
       ? patients.filter(
@@ -84,116 +69,199 @@ export default function TabTwoScreen() {
             p.medicalRecord.toLowerCase().includes(query)
         )
       : patients;
-    const sorted = [...filtered].sort((a, b) => a.name.localeCompare(b.name));
-    
-    const groups: { [key: string]: Patient[] } = {};
-    sorted.forEach(p => {
-      const firstLetter = p.name.charAt(0).toUpperCase();
-      if (!groups[firstLetter]) groups[firstLetter] = [];
-      groups[firstLetter].push(p);
-    });
 
-    return Object.keys(groups).sort().map(letter => ({ title: letter, data: groups[letter] }));
+    const sorted = [...filtered].sort((a, b) => a.name.localeCompare(b.name));
+    const result: ContactSection[] = [];
+
+    const favorites = sorted.filter((p) => p.isFavorite);
+    if (favorites.length > 0) {
+      result.push({
+        key: 'favorites',
+        title: 'Favoritos',
+        isFavorites: true,
+        data: favorites.map((patient) => ({
+          rowKey: `fav_${patient.id}`,
+          patient,
+        })),
+      });
+    }
+
+    const groups: Record<string, Patient[]> = {};
+    for (const patient of sorted) {
+      const firstLetter = patient.name.trim().charAt(0).toUpperCase() || '#';
+      if (!groups[firstLetter]) {
+        groups[firstLetter] = [];
+      }
+      groups[firstLetter].push(patient);
+    }
+
+    for (const letter of Object.keys(groups).sort()) {
+      result.push({
+        key: `letter_${letter}`,
+        title: letter,
+        data: groups[letter].map((patient) => ({
+          rowKey: `alpha_${patient.id}`,
+          patient,
+        })),
+      });
+    }
+
+    return result;
   }, [patients, searchQuery]);
 
-  // Transformado em um cabeçalho fixo (removido do ListHeaderComponent)
-  const renderHeader = () => (
-    <ThemedView style={[styles.stickyHeader, { paddingTop: insets.top || Spacing.six, backgroundColor: theme.background }]}>
-      <ThemedView style={styles.searchContainer}>
-        <ThemedView style={[styles.searchBar, { backgroundColor: theme.text ? `${theme.text}10` : '#e5e5ea' }]}>
-          <SymbolView name="magnifyingglass" size={20} tintColor={theme.text ? `${theme.text}60` : '#8e8e93'} />
-          <TextInput 
-            style={[styles.searchInput, { color: theme.text }]}
-            placeholder="Buscar paciente"
-            placeholderTextColor={theme.text ? `${theme.text}60` : '#8e8e93'}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
-        </ThemedView>
-      </ThemedView>
-    </ThemedView>
-  );
+  const bottomPadding = safeAreaInsets.bottom + BottomTabInset + 104;
 
   return (
-    <ThemedView style={styles.screenWrapper}>
-      {/* 1. O Header Fixo fica fora da SectionList */}
-      {renderHeader()}
+    <ThemedView style={[styles.screenWrapper, { backgroundColor: theme.background }]}>
+      {/* Barra de pesquisa fixa no topo */}
+      <View
+        style={[
+          styles.stickyHeader,
+          {
+            paddingTop: Math.max(safeAreaInsets.top, Spacing.three) + Spacing.two,
+            backgroundColor: theme.background,
+          },
+        ]}
+      >
+        <View style={[styles.searchBar, { backgroundColor: theme.secondary }]}>
+          <AppIcon name="magnifyingglass" size={20} color={theme.primary} />
+          <TextInput
+            style={[styles.searchInput, { color: theme.text }]}
+            placeholder="Pesquisar contatos"
+            placeholderTextColor={theme.textSecondary}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            autoCorrect={false}
+            returnKeyType="search"
+          />
+          {searchQuery.length > 0 && (
+            <Pressable
+              onPress={() => setSearchQuery('')}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Limpar pesquisa"
+              style={({ pressed }) => [pressed && styles.pressed]}
+            >
+              <AppIcon name="xmark.circle.fill" size={18} color={theme.primary} />
+            </Pressable>
+          )}
+        </View>
+      </View>
 
-      {/* 2. A SectionList rola logo abaixo dele */}
+      {/* Lista de contatos em cartões segmentados (baseada em t.jpg) */}
       <SectionList
         style={[styles.sectionList, { backgroundColor: theme.background }]}
-        contentContainerStyle={{ 
-          paddingBottom: insets.bottom + 100, 
-        }}
-        sections={groupedPatients}
-        keyExtractor={(item) => String(item.id)}
-        // Removido o ListHeaderComponent daqui
-        renderSectionHeader={({ section: { title } }) => (
-          <ThemedView style={[styles.sectionHeader, { backgroundColor: theme.background }]}>
-            <ThemedText type="defaultSemiBold" style={[styles.sectionHeaderText, { color: theme.text ? theme.text : '#333' }]}>
-              {title}
+        contentContainerStyle={{ paddingBottom: bottomPadding }}
+        sections={sections}
+        keyExtractor={(item) => item.rowKey}
+        keyboardShouldPersistTaps="handled"
+        stickySectionHeadersEnabled={false}
+        showsVerticalScrollIndicator={false}
+        renderSectionHeader={({ section }) => (
+          <View style={[styles.sectionHeader, { backgroundColor: theme.background }]}>
+            {section.isFavorites && (
+              <AppIcon name="star.fill" size={14} color={theme.primary} />
+            )}
+            <ThemedText
+              type="smallBold"
+              style={[styles.sectionHeaderText, { color: theme.text }]}
+            >
+              {section.title}
             </ThemedText>
-          </ThemedView>
+          </View>
         )}
         renderItem={({ item, index, section }) => (
-          <ContactItem 
-            patient={item} 
+          <ContactCardItem
+            patient={item.patient}
+            isFirst={index === 0}
             isLast={index === section.data.length - 1}
-            theme={theme}
-            onPress={() => router.push({ pathname: '/patient/[id]', params: { id: String(item.id), name: item.name } })}
+            onPress={() =>
+              router.push({
+                pathname: '/patient/[id]',
+                params: { id: String(item.patient.id), name: item.patient.name },
+              })
+            }
+            onToggleFavorite={() => void handleToggleFavorite(item.patient)}
           />
         )}
         ListEmptyComponent={
           loading ? (
-            <ActivityIndicator style={styles.emptyText} color="#0a7ea4" />
+            <ActivityIndicator style={styles.emptyState} color={theme.primary} />
           ) : (
-            <ThemedText style={styles.emptyText}>Nenhum paciente encontrado.</ThemedText>
+            <View style={styles.emptyState}>
+              <AppIcon
+                name="person.crop.circle.badge.questionmark"
+                size={40}
+                color={theme.textSecondary}
+              />
+              <ThemedText style={styles.emptyText}>
+                {searchQuery.trim()
+                  ? `Nenhum contato encontrado para "${searchQuery.trim()}".`
+                  : 'Nenhum contato cadastrado. Toque no botão + para adicionar.'}
+              </ThemedText>
+            </View>
           )
         }
-        stickySectionHeadersEnabled={true}
-        showsVerticalScrollIndicator={false}
       />
 
       <Fab
         onPress={() => router.push('/patient/new')}
-        bottom={10}
-        accessibilityLabel="Novo paciente"
+        bottom={14}
+        accessibilityLabel="Novo contato"
       />
     </ThemedView>
   );
 }
 
-// --- ESTILOS ---
 const styles = StyleSheet.create({
-  screenWrapper: { flex: 1 },
-  sectionList: { flex: 1 },
-  
-  // Novo estilo do Header Fixo
-  stickyHeader: {
-    marginTop: 8,
-    zIndex: 10,
-    // Opcional: Adicionar uma leve sombra para separar da lista quando rolar
-    // ...Platform.select({
-    //   ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 3 },
-    //   android: { elevation: 3 },
-    // }),
+  screenWrapper: {
+    flex: 1,
   },
-  
-  headerContainer: { paddingHorizontal: Spacing.four, paddingTop: Spacing.two, paddingBottom: Spacing.two },
-  searchContainer: { paddingHorizontal: Spacing.four, paddingBottom: Spacing.four },
-  searchBar: { flexDirection: 'row', alignItems: 'center', borderRadius: 10, paddingHorizontal: Spacing.three, paddingVertical: Platform.OS === 'ios' ? 8 : 4, gap: Spacing.two },
-  searchInput: { flex: 1, fontSize: 17, padding: 8, borderRadius: 50 },
-  
-  sectionHeader: { paddingHorizontal: Spacing.four, paddingVertical: 4, justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#c6c6c850' },
-  sectionHeaderText: { fontSize: 15 },
-
-  contactWrapper: { backgroundColor: 'transparent' },
-  contactItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: Spacing.three, paddingHorizontal: Spacing.four, gap: Spacing.three },
-  avatarCircle: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  avatarInitials: { fontSize: 18, opacity: 0.8 },
-  contactInfo: { flex: 1, backgroundColor: 'transparent' },
-  contactName: { fontSize: 17 },
-  contactMeta: { opacity: 0.6 },
-  divider: { height: StyleSheet.hairlineWidth, marginLeft: 72 },
-  emptyText: { textAlign: 'center', marginTop: Spacing.six, opacity: 0.6 },
+  stickyHeader: {
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    zIndex: 10,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 28,
+    paddingHorizontal: 16,
+    paddingVertical: Platform.OS === 'ios' ? 11 : 6,
+    gap: 10,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 16,
+    paddingVertical: 4,
+  },
+  sectionList: {
+    flex: 1,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 22,
+    paddingTop: 14,
+    paddingBottom: 8,
+  },
+  sectionHeaderText: {
+    fontSize: 13,
+    letterSpacing: 0.2,
+  },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: Spacing.six,
+    paddingHorizontal: Spacing.four,
+    gap: Spacing.two,
+  },
+  emptyText: {
+    textAlign: 'center',
+    opacity: 0.75,
+  },
+  pressed: {
+    opacity: 0.7,
+  },
 });

@@ -82,7 +82,7 @@ export default function LoginScreen() {
 
   return (
     <LinearGradient
-      colors={['#EAF5F4', '#F4F9F8', '#E2F0EE']}
+      colors={['#f2f7f6', '#f2f7f6', '#d3e7e7']}
       style={styles.container}
     >
       <SafeAreaView style={styles.safeArea}>
@@ -173,7 +173,7 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
     paddingTop: 65,
     position: 'relative',
-    shadowColor: '#006B66',
+    shadowColor: '#036259',
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.12,
     shadowRadius: 15,
@@ -208,21 +208,21 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: '#006B66',
+    color: '#036259',
     marginBottom: 4,
   },
   lineInput: {
     width: '100%',
     height: 40,
     borderBottomWidth: 1,
-    borderBottomColor: '#006B66',
+    borderBottomColor: '#036259',
     fontSize: 15,
-    color: '#0A2528',
+    color: '#036259',
     paddingVertical: 4,
   },
   primaryButton: {
     width: '100%',
-    backgroundColor: '#006B66',
+    backgroundColor: '#036259',
     paddingVertical: 14,
     borderRadius: 25,
     alignItems: 'center',
@@ -235,16 +235,16 @@ const styles = StyleSheet.create({
   },
   biometryButton: {
     width: '100%',
-    backgroundColor: 'transparent',
+    backgroundColor: '#d3e7e7',
     borderWidth: 1,
-    borderColor: '#006B66',
+    borderColor: '#036259',
     paddingVertical: 12,
     borderRadius: 25,
     alignItems: 'center',
     marginTop: 12,
   },
   biometryButtonText: {
-    color: '#006B66',
+    color: '#036259',
     fontWeight: '600',
     fontSize: 14,
   },
@@ -255,7 +255,7 @@ const styles = StyleSheet.create({
   linkText: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: '#006B66',
+    color: '#036259',
     textDecorationLine: 'underline',
   },
   buttonPressed: {

@@ -1,7 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Image } from 'expo-image';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import {
   ActivityIndicator,
   Alert,
@@ -11,14 +10,16 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
+  type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { Fab } from '@/components/ui/fab';
+import { OutlinedTextField } from '@/components/ui/outlined-text-field';
 import { Spacing } from '@/constants/theme';
 import type { Album, Patient } from '@/database';
 import { useAlbumRepository } from '@/hooks/use-albums';
@@ -29,66 +30,80 @@ import { eliminarFoto } from '@/services/storage';
 
 function formatBirthDate(value: string): string {
   const digits = value.replace(/\D/g, '').slice(0, 8);
-
-  if (digits.length <= 2) {
-    return digits;
-  }
-
-  if (digits.length <= 4) {
-    return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-  }
-
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
   return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
 }
 
-interface AlbumItemProps {
+function getSegmentedRadius(isFirst: boolean, isLast: boolean): ViewStyle {
+  if (isFirst && isLast) return { borderRadius: 20 };
+  if (isFirst) {
+    return {
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      borderBottomLeftRadius: 6,
+      borderBottomRightRadius: 6,
+    };
+  }
+  if (isLast) {
+    return {
+      borderTopLeftRadius: 6,
+      borderTopRightRadius: 6,
+      borderBottomLeftRadius: 20,
+      borderBottomRightRadius: 20,
+    };
+  }
+  return { borderRadius: 6 };
+}
+
+interface AlbumRowProps {
   album: Album;
+  isFirst: boolean;
+  isLast: boolean;
   theme: ReturnType<typeof useTheme>;
   onPress: () => void;
 }
 
-function AlbumItem({ album, theme, onPress }: AlbumItemProps) {
+function AlbumRow({ album, isFirst, isLast, theme, onPress }: AlbumRowProps) {
+  const radiusStyle = getSegmentedRadius(isFirst, isLast);
+
   return (
-    <ThemedView style={styles.albumCardWrapper}>
+    <View style={!isLast && styles.segmentedGap}>
       <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`Abrir álbum ${album.name}`}
         style={({ pressed }) => [
           styles.albumCard,
-          { borderColor: theme.text ? `${theme.text}20` : '#ccc' },
-          pressed && { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' },
+          radiusStyle,
+          { backgroundColor: pressed ? theme.backgroundSelected : theme.secondary },
         ]}
-        onPress={onPress}
       >
-        <SymbolView
-          name="photo.stack"
-          size={24}
-          tintColor={theme.text}
-          fallback={<ThemedText style={styles.iconFallback}>📁</ThemedText>}
-        />
-        <ThemedView style={styles.albumInfo}>
+        <View style={[styles.albumIconCircle, { backgroundColor: `${theme.primary}18` }]}>
+          <AppIcon name="photo.stack" size={20} color={theme.primary} />
+        </View>
+
+        <View style={styles.albumInfo}>
           <ThemedText type="smallBold" style={styles.albumTitle} numberOfLines={1}>
             {album.name}
           </ThemedText>
           {Boolean(album.description?.trim()) && (
             <ThemedText
               type="small"
-              style={[styles.albumDescription, { color: theme.textSecondary }]}
-              numberOfLines={2}
+              style={[styles.albumMeta, { color: theme.textSecondary }]}
+              numberOfLines={1}
             >
               {album.description?.trim()}
             </ThemedText>
           )}
-          <ThemedText type="default" style={styles.albumData}>
+          <ThemedText type="small" style={styles.albumCount}>
             {album.photoCount} {album.photoCount === 1 ? 'foto' : 'fotos'}
           </ThemedText>
-        </ThemedView>
-        <SymbolView
-          name="chevron.right"
-          size={20}
-          tintColor={theme.text ? `${theme.text}40` : '#c7c7cc'}
-          fallback={<ThemedText style={styles.chevronFallback}>›</ThemedText>}
-        />
+        </View>
+
+        <AppIcon name="chevron.right" size={18} color={theme.primary} />
       </Pressable>
-    </ThemedView>
+    </View>
   );
 }
 
@@ -106,14 +121,15 @@ export default function PatientDetailScreen() {
   const [patient, setPatient] = useState<Patient | null>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isModalVisible, setIsModalVisible] = useState(false);
+  const [isDeletingPatient, setIsDeletingPatient] = useState(false);
+
+  // Modal de novo álbum
+  const [isCreateAlbumVisible, setIsCreateAlbumVisible] = useState(false);
   const [newAlbumName, setNewAlbumName] = useState('');
   const [newAlbumDescription, setNewAlbumDescription] = useState('');
   const [isCreatingAlbum, setIsCreatingAlbum] = useState(false);
-  const [isOptionsVisible, setIsOptionsVisible] = useState(false);
-  const [isDeletingPatient, setIsDeletingPatient] = useState(false);
 
-  // Estados do modal de edição do paciente
+  // Modal de edição do contato
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [editName, setEditName] = useState('');
@@ -139,8 +155,8 @@ export default function PatientDetailScreen() {
       setPatient(foundPatient);
       setAlbums(patientAlbums);
     } catch (error) {
-      console.error('Erro ao carregar dados do paciente:', error);
-      Alert.alert('Erro', 'Não foi possível carregar os álbuns do paciente.');
+      console.error('Erro ao carregar dados do contato:', error);
+      Alert.alert('Erro', 'Não foi possível carregar os dados deste contato.');
     } finally {
       setLoading(false);
     }
@@ -152,34 +168,84 @@ export default function PatientDetailScreen() {
     }, [loadPatientData])
   );
 
-  const handleOpenCreateModal = () => {
+  const displayName = patient?.name ?? name ?? '';
+  const displayMedicalRecord = patient?.medicalRecord ?? id ?? '';
+
+  const filledInfoItems = useMemo(() => {
+    if (!patient) return [];
+    const items: { key: string; icon: AppIconName; label: string; value: string }[] = [];
+
+    if (patient.dob?.trim()) {
+      items.push({ key: 'dob', icon: 'calendar', label: 'Nascimento', value: patient.dob.trim() });
+    }
+    if (patient.sector?.trim()) {
+      items.push({
+        key: 'sector',
+        icon: 'bed.double',
+        label: 'Setor / Leito',
+        value: patient.sector.trim(),
+      });
+    }
+    if (patient.diagnosis?.trim()) {
+      items.push({
+        key: 'diagnosis',
+        icon: 'cross.case',
+        label: 'Diagnóstico',
+        value: patient.diagnosis.trim(),
+      });
+    }
+    if (patient.notes?.trim()) {
+      items.push({
+        key: 'notes',
+        icon: 'doc.text',
+        label: 'Observações',
+        value: patient.notes.trim(),
+      });
+    }
+
+    return items;
+  }, [patient]);
+
+  const handleToggleFavorite = useCallback(async () => {
+    if (!patient || !Number.isFinite(patientId)) return;
+
+    const nextValue = !patient.isFavorite;
+    setPatient((current) => (current ? { ...current, isFavorite: nextValue } : current));
+
+    try {
+      const updated = await patientRepository.update(patientId, { isFavorite: nextValue });
+      if (updated) setPatient(updated);
+    } catch (error) {
+      console.error('Erro ao atualizar favorito:', error);
+      setPatient((current) => (current ? { ...current, isFavorite: !nextValue } : current));
+    }
+  }, [patient, patientId, patientRepository]);
+
+  const handleOpenCreateAlbum = () => {
     setNewAlbumName('');
     setNewAlbumDescription('');
-    setIsModalVisible(true);
+    setIsCreateAlbumVisible(true);
   };
 
-  const handleCloseCreateModal = () => {
+  const handleCloseCreateAlbum = () => {
     if (isCreatingAlbum) return;
-    setIsModalVisible(false);
+    setIsCreateAlbumVisible(false);
     setNewAlbumName('');
     setNewAlbumDescription('');
   };
+
+  const isAlbumNameValid = newAlbumName.trim().length > 0;
 
   const handleCreateAlbum = async () => {
     const trimmedName = newAlbumName.trim();
-    if (!Number.isFinite(patientId) || isCreatingAlbum) return;
-
-    if (!trimmedName) {
-      Alert.alert('Nome obrigatório', 'Informe um nome para identificar o álbum (ex: Pé Esquerdo).');
-      return;
-    }
+    if (!Number.isFinite(patientId) || !trimmedName || isCreatingAlbum) return;
 
     try {
       setIsCreatingAlbum(true);
       await albumRepository.create(patientId, trimmedName, newAlbumDescription);
       const updatedAlbums = await albumRepository.listByPatient(patientId);
       setAlbums(updatedAlbums);
-      setIsModalVisible(false);
+      setIsCreateAlbumVisible(false);
       setNewAlbumName('');
       setNewAlbumDescription('');
     } catch (error) {
@@ -190,51 +256,7 @@ export default function PatientDetailScreen() {
     }
   };
 
-  const displayName = patient?.name ?? name ?? '';
-  const displayMedicalRecord = patient?.medicalRecord ?? id ?? '';
-  const isAlbumNameValid = newAlbumName.trim().length > 0;
-
-  const handleConfirmDeletePatient = useCallback(async () => {
-    if (!Number.isFinite(patientId) || isDeletingPatient) return;
-
-    try {
-      setIsDeletingPatient(true);
-
-      // Coleta as URIs físicas das fotos do paciente antes de remover os registros (LGPD)
-      const patientAlbums = await albumRepository.listByPatient(patientId);
-      const albumPhotoLists = await Promise.all(
-        patientAlbums.map((album) => photoRepository.listByAlbum(album.id))
-      );
-      const urisToDelete = albumPhotoLists.flat().map((photo) => photo.uri);
-      if (patient?.avatarUri) {
-        urisToDelete.push(patient.avatarUri);
-      }
-
-      await patientRepository.delete(patientId);
-
-      if (urisToDelete.length > 0) {
-        await Promise.allSettled(urisToDelete.map((uri) => eliminarFoto(uri)));
-      }
-
-      router.back();
-    } catch (error) {
-      console.error('Erro ao excluir paciente:', error);
-      Alert.alert('Erro', 'Não foi possível excluir o paciente. Tente novamente.');
-    } finally {
-      setIsDeletingPatient(false);
-    }
-  }, [
-    albumRepository,
-    isDeletingPatient,
-    patient?.avatarUri,
-    patientId,
-    patientRepository,
-    photoRepository,
-    router,
-  ]);
-
   const handleOpenEditModal = useCallback(() => {
-    setIsOptionsVisible(false);
     setEditName(patient?.name ?? name ?? '');
     setEditMedicalRecord(patient?.medicalRecord ?? id ?? '');
     setEditDob(patient?.dob ?? '');
@@ -254,12 +276,7 @@ export default function PatientDetailScreen() {
     editName.trim().length > 0 && editMedicalRecord.trim().length > 0;
 
   const handleSaveEdit = useCallback(async () => {
-    if (!Number.isFinite(patientId) || isSavingEdit) return;
-
-    if (!isEditFormValid) {
-      Alert.alert('Campos obrigatórios', 'Informe o nome completo e o número do prontuário.');
-      return;
-    }
+    if (!Number.isFinite(patientId) || !isEditFormValid || isSavingEdit) return;
 
     try {
       setIsSavingEdit(true);
@@ -273,13 +290,11 @@ export default function PatientDetailScreen() {
         consent: editConsent,
       });
 
-      if (updated) {
-        setPatient(updated);
-      }
+      if (updated) setPatient(updated);
       setIsEditModalVisible(false);
     } catch (error) {
-      console.error('Erro ao atualizar paciente:', error);
-      Alert.alert('Erro', 'Não foi possível salvar as alterações do paciente.');
+      console.error('Erro ao atualizar contato:', error);
+      Alert.alert('Erro', 'Não foi possível salvar as alterações.');
     } finally {
       setIsSavingEdit(false);
     }
@@ -297,12 +312,45 @@ export default function PatientDetailScreen() {
     patientRepository,
   ]);
 
-  const handleRequestDeletePatient = useCallback(() => {
-    setIsOptionsVisible(false);
+  const handleConfirmDeletePatient = useCallback(async () => {
+    if (!Number.isFinite(patientId) || isDeletingPatient) return;
 
+    try {
+      setIsDeletingPatient(true);
+      const patientAlbums = await albumRepository.listByPatient(patientId);
+      const albumPhotoLists = await Promise.all(
+        patientAlbums.map((album) => photoRepository.listByAlbum(album.id))
+      );
+      const urisToDelete = albumPhotoLists.flat().map((photo) => photo.uri);
+      if (patient?.avatarUri) urisToDelete.push(patient.avatarUri);
+
+      await patientRepository.delete(patientId);
+
+      if (urisToDelete.length > 0) {
+        await Promise.allSettled(urisToDelete.map((uri) => eliminarFoto(uri)));
+      }
+
+      router.back();
+    } catch (error) {
+      console.error('Erro ao excluir contato:', error);
+      Alert.alert('Erro', 'Não foi possível excluir o contato. Tente novamente.');
+    } finally {
+      setIsDeletingPatient(false);
+    }
+  }, [
+    albumRepository,
+    isDeletingPatient,
+    patient?.avatarUri,
+    patientId,
+    patientRepository,
+    photoRepository,
+    router,
+  ]);
+
+  const handleRequestDeletePatient = useCallback(() => {
     Alert.alert(
-      'Excluir Paciente',
-      `Tem certeza que deseja excluir o prontuário de "${displayName || 'este paciente'}"? Todos os álbuns e fotos clínicas serão apagados permanentemente.`,
+      'Excluir contato',
+      `Deseja excluir "${displayName || 'este contato'}"? Todos os álbuns e fotos vinculadas serão apagados permanentemente.`,
       [
         { text: 'Cancelar', style: 'cancel' },
         {
@@ -315,53 +363,82 @@ export default function PatientDetailScreen() {
   }, [displayName, handleConfirmDeletePatient]);
 
   return (
-    <ThemedView style={styles.screenWrapper}>
-      <Stack.Screen
-        options={{
-          title: 'Prontuário',
-          headerRight: () => (
-            <Pressable
-              onPress={() => setIsOptionsVisible(true)}
-              disabled={isDeletingPatient}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Opções do prontuário"
-              style={({ pressed }) => [
-                styles.headerMenuButton,
-                pressed && styles.buttonPressed,
-              ]}
-            >
-              <SymbolView
-                name="ellipsis"
-                size={22}
-                tintColor={theme.text}
-                fallback={
-                  <ThemedText style={[styles.headerMenuFallback, { color: theme.text }]}>
-                    ⋮
-                  </ThemedText>
-                }
-              />
-            </Pressable>
-          ),
-        }}
-      />
-      <ScrollView
-        style={[styles.scrollView, { backgroundColor: theme.background }]}
-        contentContainerStyle={[
-          styles.contentContainer,
+    <ThemedView style={[styles.screenWrapper, { backgroundColor: theme.background }]}>
+      <Stack.Screen options={{ headerShown: false }} />
+
+      {/* Barra superior limpa (mesma linguagem de /patient/new) */}
+      <View
+        style={[
+          styles.topBar,
           {
-            paddingTop: Spacing.four,
-            paddingBottom: safeAreaInsets.bottom + 100,
+            paddingTop: safeAreaInsets.top + 8,
+            backgroundColor: theme.background,
           },
         ]}
       >
-        <ThemedView style={styles.screenHeader}>
-          <ThemedView
-            style={[
-              styles.avatarCircle,
-              { backgroundColor: theme.text ? `${theme.text}15` : '#e5e5ea' },
-            ]}
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Voltar"
+          style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+        >
+          <AppIcon name="chevron.left" size={24} color={theme.text} />
+        </Pressable>
+
+        <View style={styles.topBarActions}>
+          <Pressable
+            onPress={handleOpenEditModal}
+            disabled={isDeletingPatient}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Editar contato"
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
           >
+            <AppIcon name="pencil" size={20} color={theme.text} />
+          </Pressable>
+
+          <Pressable
+            onPress={handleToggleFavorite}
+            disabled={!patient || isDeletingPatient}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={
+              patient?.isFavorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'
+            }
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+          >
+            <AppIcon
+              name={patient?.isFavorite ? 'star.fill' : 'star'}
+              size={22}
+              color={patient?.isFavorite ? theme.primary : `${theme.primary}80`}
+            />
+          </Pressable>
+
+          <Pressable
+            onPress={handleRequestDeletePatient}
+            disabled={isDeletingPatient}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Excluir contato"
+            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+          >
+            <AppIcon name="trash" size={20} color="#d94343" />
+          </Pressable>
+        </View>
+      </View>
+
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={[
+          styles.contentContainer,
+          { paddingBottom: safeAreaInsets.bottom + 110 },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Cabeçalho minimalista do contato */}
+        <View style={styles.heroSection}>
+          <View style={[styles.avatarCircle, { backgroundColor: theme.secondary }]}>
             {patient?.avatarUri ? (
               <Image
                 source={{ uri: patient.avatarUri }}
@@ -369,540 +446,319 @@ export default function PatientDetailScreen() {
                 contentFit="cover"
               />
             ) : (
-              <ThemedText style={styles.avatarInitials} type="title">
+              <ThemedText style={[styles.avatarInitials, { color: theme.primary }]}>
                 {displayName ? displayName.charAt(0).toUpperCase() : '?'}
               </ThemedText>
             )}
-          </ThemedView>
-          <ThemedText type="subtitle" style={styles.patientName}>
+          </View>
+
+          <ThemedText style={[styles.personName, { color: theme.personName }]}>
             {displayName}
           </ThemedText>
-          <ThemedText type="default" style={styles.patientId}>
-            Prontuário: #{displayMedicalRecord}
+
+          <ThemedText type="small" style={styles.recordText}>
+            Prontuário #{displayMedicalRecord}
           </ThemedText>
-        </ThemedView>
 
-        {patient && (
-          <View
-            style={[
-              styles.clinicalCard,
-              {
-                backgroundColor: theme.backgroundElement,
-                borderColor: `${theme.text}15`,
-              },
-            ]}
-          >
-            <ThemedText type="smallBold" style={styles.cardHeaderTitle}>
-              Dados do Paciente
-            </ThemedText>
-
-            <View style={styles.infoRow}>
-              <SymbolView
-                name="calendar"
-                size={18}
-                tintColor={theme.textSecondary}
-                fallback={<ThemedText style={styles.infoIconFallback}>📅</ThemedText>}
-              />
-              <View style={styles.infoContent}>
-                <ThemedText type="small" style={[styles.infoLabel, { color: theme.textSecondary }]}>
-                  Data de Nascimento
-                </ThemedText>
-                <ThemedText type="default" style={styles.infoValue}>
-                  {patient.dob?.trim() || 'Não informada'}
-                </ThemedText>
-              </View>
-            </View>
-
-            <View style={styles.infoRow}>
-              <SymbolView
-                name="bed.double"
-                size={18}
-                tintColor={theme.textSecondary}
-                fallback={<ThemedText style={styles.infoIconFallback}>🏥</ThemedText>}
-              />
-              <View style={styles.infoContent}>
-                <ThemedText type="small" style={[styles.infoLabel, { color: theme.textSecondary }]}>
-                  Setor / Leito
-                </ThemedText>
-                <ThemedText type="default" style={styles.infoValue}>
-                  {patient.sector?.trim() || 'Não informado'}
-                </ThemedText>
-              </View>
-            </View>
-
-            <View style={styles.infoRow}>
-              <SymbolView
-                name="cross.case"
-                size={18}
-                tintColor={theme.textSecondary}
-                fallback={<ThemedText style={styles.infoIconFallback}>🩺</ThemedText>}
-              />
-              <View style={styles.infoContent}>
-                <ThemedText type="small" style={[styles.infoLabel, { color: theme.textSecondary }]}>
-                  Diagnóstico Principal
-                </ThemedText>
-                <ThemedText type="default" style={styles.infoValue}>
-                  {patient.diagnosis?.trim() || 'Não informado'}
-                </ThemedText>
-              </View>
-            </View>
-
-            <View style={styles.infoRow}>
-              <SymbolView
-                name="doc.text"
-                size={18}
-                tintColor={theme.textSecondary}
-                fallback={<ThemedText style={styles.infoIconFallback}>📝</ThemedText>}
-              />
-              <View style={styles.infoContent}>
-                <ThemedText type="small" style={[styles.infoLabel, { color: theme.textSecondary }]}>
-                  Observações Iniciais
-                </ThemedText>
-                <ThemedText type="default" style={styles.infoValue}>
-                  {patient.notes?.trim() || 'Nenhuma observação registrada'}
-                </ThemedText>
-              </View>
-            </View>
-
-            <View
-              style={[
-                styles.consentBadge,
-                {
-                  backgroundColor: patient.consent ? '#0a7ea418' : `${theme.text}10`,
-                  borderColor: patient.consent ? '#0a7ea450' : `${theme.text}20`,
-                },
-              ]}
-            >
-              <SymbolView
+          {patient && (
+            <View style={[styles.consentPill, { backgroundColor: theme.secondary }]}>
+              <AppIcon
                 name={patient.consent ? 'checkmark.shield.fill' : 'exclamationmark.shield'}
-                size={16}
-                tintColor={patient.consent ? '#0a7ea4' : theme.textSecondary}
-                fallback={
-                  <ThemedText style={styles.infoIconFallback}>
-                    {patient.consent ? '✓' : '!'}
-                  </ThemedText>
-                }
+                size={14}
+                color={theme.primary}
               />
-              <ThemedText
-                type="small"
-                style={[
-                  styles.consentBadgeText,
-                  { color: patient.consent ? '#0a7ea4' : theme.textSecondary },
-                ]}
-              >
-                {patient.consent
-                  ? 'Termo de consentimento LGPD registrado'
-                  : 'Consentimento LGPD pendente'}
+              <ThemedText style={[styles.consentPillText, { color: theme.primary }]}>
+                {patient.consent ? 'LGPD registrado' : 'LGPD pendente'}
               </ThemedText>
+            </View>
+          )}
+        </View>
+
+        {/* Informações clínicas (exibe apenas campos preenchidos) */}
+        {filledInfoItems.length > 0 && (
+          <View style={styles.sectionBlock}>
+            <ThemedText type="smallBold" style={styles.sectionLabel}>
+              Informações
+            </ThemedText>
+            <View style={[styles.infoCard, { backgroundColor: theme.secondary }]}>
+              {filledInfoItems.map((item, idx) => (
+                <View key={item.key}>
+                  <View style={styles.infoRow}>
+                    <AppIcon name={item.icon} size={18} color={theme.primary} />
+                    <View style={styles.infoContent}>
+                      <ThemedText style={[styles.infoLabel, { color: theme.personName }]}>
+                        {item.label}
+                      </ThemedText>
+                      <ThemedText style={styles.infoValue}>{item.value}</ThemedText>
+                    </View>
+                  </View>
+                  {idx < filledInfoItems.length - 1 && (
+                    <View
+                      style={[styles.infoDivider, { backgroundColor: `${theme.primary}18` }]}
+                    />
+                  )}
+                </View>
+              ))}
             </View>
           </View>
         )}
 
-        <ThemedView style={styles.albumsContainer}>
-          <ThemedText type="smallBold" style={styles.sectionTitle}>
-            Álbuns de Lesões
+        {/* Álbuns em cartões segmentados */}
+        <View style={styles.sectionBlock}>
+          <ThemedText type="smallBold" style={styles.sectionLabel}>
+            Álbuns
           </ThemedText>
 
           {loading ? (
-            <ActivityIndicator style={styles.loader} color="#0a7ea4" />
+            <ActivityIndicator style={styles.loader} color={theme.primary} />
           ) : albums.length === 0 ? (
-            <ThemedText style={styles.emptyText}>
-              Nenhum álbum criado. Toque no botão + para iniciar.
-            </ThemedText>
+            <View style={[styles.emptyCard, { backgroundColor: theme.secondary }]}>
+              <AppIcon name="folder.badge.plus" size={26} color={theme.primary} />
+              <ThemedText type="small" style={styles.emptyText}>
+                Nenhum álbum criado. Toque no + para adicionar.
+              </ThemedText>
+            </View>
           ) : (
-            albums.map((album) => (
-              <AlbumItem
-                key={album.id}
-                album={album}
-                theme={theme}
-                onPress={() => {
-                  router.push({
-                    pathname: '/album/[id]',
-                    params: {
-                      id: String(album.id),
-                      name: album.name,
-                      patientName: displayName,
-                    },
-                  });
-                }}
-              />
-            ))
+            <View>
+              {albums.map((album, index) => (
+                <AlbumRow
+                  key={album.id}
+                  album={album}
+                  isFirst={index === 0}
+                  isLast={index === albums.length - 1}
+                  theme={theme}
+                  onPress={() => {
+                    router.push({
+                      pathname: '/album/[id]',
+                      params: {
+                        id: String(album.id),
+                        name: album.name,
+                        patientName: displayName,
+                      },
+                    });
+                  }}
+                />
+              ))}
+            </View>
           )}
-        </ThemedView>
+        </View>
       </ScrollView>
 
-      <Fab onPress={handleOpenCreateModal} accessibilityLabel="Novo álbum" />
+      <Fab onPress={handleOpenCreateAlbum} accessibilityLabel="Novo álbum" />
 
-      {/* Menu de Opções do Prontuário */}
-      <Modal
-        visible={isOptionsVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsOptionsVisible(false)}
-      >
-        <Pressable style={styles.optionsBackdrop} onPress={() => setIsOptionsVisible(false)}>
-          <View
-            style={[
-              styles.optionsMenu,
-              {
-                top: safeAreaInsets.top + 52,
-                backgroundColor: theme.background,
-                borderColor: `${theme.text}18`,
-              },
-            ]}
-          >
-            <Pressable
-              onPress={handleOpenEditModal}
-              disabled={isDeletingPatient}
-              style={({ pressed }) => [
-                styles.optionsMenuItem,
-                pressed && { backgroundColor: `${theme.text}10` },
-              ]}
-            >
-              <SymbolView
-                name="pencil"
-                size={18}
-                tintColor={theme.text}
-                fallback={<ThemedText style={styles.deleteIconFallback}>✎</ThemedText>}
-              />
-              <ThemedText type="smallBold" style={styles.editOptionText}>
-                Editar Paciente
-              </ThemedText>
-            </Pressable>
-
-            <View
-              style={[styles.optionsDivider, { backgroundColor: `${theme.text}15` }]}
-            />
-
-            <Pressable
-              onPress={handleRequestDeletePatient}
-              disabled={isDeletingPatient}
-              style={({ pressed }) => [
-                styles.optionsMenuItem,
-                pressed && { backgroundColor: `${theme.text}10` },
-              ]}
-            >
-              <SymbolView
-                name="trash"
-                size={18}
-                tintColor="#ef4444"
-                fallback={<ThemedText style={styles.deleteIconFallback}>🗑</ThemedText>}
-              />
-              <ThemedText type="smallBold" style={styles.deleteOptionText}>
-                Excluir Paciente
-              </ThemedText>
-            </Pressable>
-          </View>
-        </Pressable>
-      </Modal>
-
-      {/* Modal de Edição do Paciente */}
+      {/* Modal: Editar Contato (limpo, igual /patient/new) */}
       <Modal
         visible={isEditModalVisible}
-        transparent
         animationType="slide"
+        presentationStyle="pageSheet"
         onRequestClose={handleCloseEditModal}
       >
-        <KeyboardAvoidingView
-          style={styles.modalBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
-          <Pressable style={StyleSheet.absoluteFill} onPress={handleCloseEditModal} />
+        <ThemedView style={[styles.screenWrapper, { backgroundColor: theme.background }]}>
           <View
             style={[
-              styles.editModalCard,
+              styles.modalTopBar,
               {
-                backgroundColor: theme.background,
-                borderColor: `${theme.text}18`,
+                paddingTop: Platform.OS === 'ios' ? 16 : safeAreaInsets.top + 8,
+                borderBottomColor: theme.secondary,
               },
             ]}
           >
-            <ThemedText type="subtitle" style={styles.modalTitle}>
-              Editar Prontuário
-            </ThemedText>
+            <View style={styles.modalTopLeft}>
+              <Pressable
+                onPress={handleCloseEditModal}
+                disabled={isSavingEdit}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Fechar edição"
+                style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+              >
+                <AppIcon name="xmark" size={22} color={theme.text} />
+              </Pressable>
+              <ThemedText style={styles.modalTopTitle}>Editar contato</ThemedText>
+            </View>
 
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.editFormContent}
-              keyboardShouldPersistTaps="handled"
+            <Pressable
+              onPress={handleSaveEdit}
+              disabled={!isEditFormValid || isSavingEdit}
+              style={({ pressed }) => [
+                styles.savePillButton,
+                { backgroundColor: theme.primary },
+                (!isEditFormValid || isSavingEdit) && styles.disabledButton,
+                pressed && isEditFormValid && !isSavingEdit && styles.pressed,
+              ]}
             >
-              <View style={styles.editFieldGroup}>
-                <ThemedText type="smallBold" style={styles.editLabel}>
-                  Nome Completo <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
-                </ThemedText>
-                <TextInput
-                  style={[
-                    styles.modalInput,
-                    {
-                      color: theme.text,
-                      backgroundColor: theme.backgroundElement,
-                      borderColor: `${theme.text}20`,
-                    },
-                  ]}
-                  placeholder="Ex: João da Silva"
-                  placeholderTextColor={theme.textSecondary}
-                  value={editName}
-                  onChangeText={setEditName}
-                  editable={!isSavingEdit}
-                />
-              </View>
+              {isSavingEdit ? (
+                <ActivityIndicator size="small" color="#ffffff" />
+              ) : (
+                <ThemedText style={styles.savePillText}>Salvar</ThemedText>
+              )}
+            </Pressable>
+          </View>
 
-              <View style={styles.editRow}>
-                <View style={[styles.editFieldGroup, { flex: 1 }]}>
-                  <ThemedText type="smallBold" style={styles.editLabel}>
-                    Prontuário <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
-                  </ThemedText>
-                  <TextInput
-                    style={[
-                      styles.modalInput,
-                      {
-                        color: theme.text,
-                        backgroundColor: theme.backgroundElement,
-                        borderColor: `${theme.text}20`,
-                      },
-                    ]}
-                    placeholder="Ex: 123456"
-                    placeholderTextColor={theme.textSecondary}
-                    value={editMedicalRecord}
-                    onChangeText={setEditMedicalRecord}
-                    keyboardType="numeric"
-                    editable={!isSavingEdit}
-                  />
-                </View>
+          <KeyboardAvoidingView
+            style={styles.flex}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
+            <ScrollView
+              style={styles.flex}
+              contentContainerStyle={[
+                styles.editFormContainer,
+                { paddingBottom: safeAreaInsets.bottom + Spacing.six },
+              ]}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <OutlinedTextField
+                label="Nome completo"
+                required
+                value={editName}
+                onChangeText={setEditName}
+                autoCapitalize="words"
+                editable={!isSavingEdit}
+              />
 
-                <View style={[styles.editFieldGroup, { flex: 1 }]}>
-                  <ThemedText type="smallBold" style={styles.editLabel}>
-                    Data de Nasc.
-                  </ThemedText>
-                  <TextInput
-                    style={[
-                      styles.modalInput,
-                      {
-                        color: theme.text,
-                        backgroundColor: theme.backgroundElement,
-                        borderColor: `${theme.text}20`,
-                      },
-                    ]}
-                    placeholder="DD/MM/AAAA"
-                    placeholderTextColor={theme.textSecondary}
-                    value={editDob}
-                    onChangeText={(text) => setEditDob(formatBirthDate(text))}
-                    keyboardType="numeric"
-                    maxLength={10}
-                    editable={!isSavingEdit}
-                  />
-                </View>
-              </View>
+              <OutlinedTextField
+                label="Prontuário"
+                required
+                value={editMedicalRecord}
+                onChangeText={setEditMedicalRecord}
+                keyboardType="numeric"
+                editable={!isSavingEdit}
+              />
 
-              <View style={styles.editFieldGroup}>
-                <ThemedText type="smallBold" style={styles.editLabel}>
-                  Setor / Leito
-                </ThemedText>
-                <TextInput
-                  style={[
-                    styles.modalInput,
-                    {
-                      color: theme.text,
-                      backgroundColor: theme.backgroundElement,
-                      borderColor: `${theme.text}20`,
-                    },
-                  ]}
-                  placeholder="Ex: UTI 2 - Leito 04"
-                  placeholderTextColor={theme.textSecondary}
-                  value={editSector}
-                  onChangeText={setEditSector}
-                  editable={!isSavingEdit}
-                />
-              </View>
+              <OutlinedTextField
+                label="Data de nascimento"
+                leadingIcon="calendar"
+                value={editDob}
+                onChangeText={(text) => setEditDob(formatBirthDate(text))}
+                keyboardType="numeric"
+                maxLength={10}
+                editable={!isSavingEdit}
+              />
 
-              <View style={styles.editFieldGroup}>
-                <ThemedText type="smallBold" style={styles.editLabel}>
-                  Diagnóstico Principal
-                </ThemedText>
-                <TextInput
-                  style={[
-                    styles.modalInput,
-                    {
-                      color: theme.text,
-                      backgroundColor: theme.backgroundElement,
-                      borderColor: `${theme.text}20`,
-                    },
-                  ]}
-                  placeholder="Ex: Pé Diabético"
-                  placeholderTextColor={theme.textSecondary}
-                  value={editDiagnosis}
-                  onChangeText={setEditDiagnosis}
-                  editable={!isSavingEdit}
-                />
-              </View>
+              <OutlinedTextField
+                label="Setor / Leito"
+                value={editSector}
+                onChangeText={setEditSector}
+                editable={!isSavingEdit}
+              />
 
-              <View style={styles.editFieldGroup}>
-                <ThemedText type="smallBold" style={styles.editLabel}>
-                  Observações Iniciais
-                </ThemedText>
-                <TextInput
-                  style={[
-                    styles.modalInput,
-                    styles.editTextArea,
-                    {
-                      color: theme.text,
-                      backgroundColor: theme.backgroundElement,
-                      borderColor: `${theme.text}20`,
-                    },
-                  ]}
-                  placeholder="Comorbidades, alergias, restrições..."
-                  placeholderTextColor={theme.textSecondary}
-                  value={editNotes}
-                  onChangeText={setEditNotes}
-                  multiline
-                  numberOfLines={4}
-                  textAlignVertical="top"
-                  editable={!isSavingEdit}
-                />
-              </View>
+              <OutlinedTextField
+                label="Diagnóstico principal"
+                value={editDiagnosis}
+                onChangeText={setEditDiagnosis}
+                editable={!isSavingEdit}
+              />
+
+              <OutlinedTextField
+                label="Observações iniciais"
+                value={editNotes}
+                onChangeText={setEditNotes}
+                multiline
+                numberOfLines={4}
+                editable={!isSavingEdit}
+              />
 
               <Pressable
                 onPress={() => setEditConsent((current) => !current)}
                 disabled={isSavingEdit}
-                style={[
-                  styles.editConsentBox,
+                style={({ pressed }) => [
+                  styles.consentBox,
                   {
-                    backgroundColor: editConsent ? '#0a7ea415' : theme.backgroundElement,
-                    borderColor: editConsent ? '#0a7ea4' : `${theme.text}20`,
+                    backgroundColor: editConsent ? theme.secondary : theme.background,
+                    borderColor: editConsent ? theme.primary : `${theme.personName}75`,
+                    borderWidth: editConsent ? 1.5 : 1,
                   },
+                  pressed && styles.pressed,
                 ]}
               >
-                <SymbolView
+                <AppIcon
                   name={editConsent ? 'checkmark.square.fill' : 'square'}
                   size={22}
-                  tintColor={editConsent ? '#0a7ea4' : theme.textSecondary}
-                  fallback={
-                    <ThemedText style={styles.infoIconFallback}>
-                      {editConsent ? '☑' : '☐'}
-                    </ThemedText>
-                  }
+                  color={editConsent ? theme.primary : theme.personName}
                 />
-                <ThemedText type="small" style={styles.editConsentText}>
+                <ThemedText type="small" style={styles.consentBoxText}>
                   Consentimento LGPD registrado para fotos clínicas
                 </ThemedText>
-              </Pressable>
-            </ScrollView>
-
-            <View style={styles.modalActions}>
-              <Pressable
-                onPress={handleCloseEditModal}
-                disabled={isSavingEdit}
-                style={({ pressed }) => [
-                  styles.modalButton,
-                  styles.cancelButton,
-                  { backgroundColor: theme.backgroundElement },
-                  pressed && styles.buttonPressed,
-                ]}
-              >
-                <ThemedText type="smallBold">Cancelar</ThemedText>
               </Pressable>
 
               <Pressable
                 onPress={handleSaveEdit}
                 disabled={!isEditFormValid || isSavingEdit}
                 style={({ pressed }) => [
-                  styles.modalButton,
-                  styles.createButton,
-                  {
-                    backgroundColor: isEditFormValid ? '#0a7ea4' : `${theme.text}25`,
-                  },
-                  pressed && isEditFormValid && styles.buttonPressed,
+                  styles.bottomSaveButton,
+                  { backgroundColor: theme.primary },
+                  (!isEditFormValid || isSavingEdit) && styles.disabledButton,
+                  pressed && isEditFormValid && !isSavingEdit && styles.pressed,
                 ]}
               >
                 {isSavingEdit ? (
                   <ActivityIndicator size="small" color="#ffffff" />
                 ) : (
-                  <ThemedText type="smallBold" style={styles.createButtonText}>
-                    Salvar
-                  </ThemedText>
+                  <>
+                    <AppIcon name="checkmark" size={20} color="#ffffff" />
+                    <ThemedText style={styles.bottomSaveButtonText}>Salvar alterações</ThemedText>
+                  </>
                 )}
               </Pressable>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </ThemedView>
       </Modal>
 
+      {/* Modal: Novo Álbum (com OutlinedTextField limpo) */}
       <Modal
-        visible={isModalVisible}
+        visible={isCreateAlbumVisible}
         transparent
         animationType="fade"
-        onRequestClose={handleCloseCreateModal}
+        onRequestClose={handleCloseCreateAlbum}
       >
         <KeyboardAvoidingView
           style={styles.modalBackdrop}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <Pressable style={StyleSheet.absoluteFill} onPress={handleCloseCreateModal} />
+          <Pressable style={StyleSheet.absoluteFill} onPress={handleCloseCreateAlbum} />
           <View
             style={[
-              styles.modalCard,
+              styles.albumModalCard,
               {
                 backgroundColor: theme.background,
-                borderColor: `${theme.text}18`,
+                borderColor: theme.secondary,
               },
             ]}
           >
-            <ThemedText type="subtitle" style={styles.modalTitle}>
-              Novo Álbum
-            </ThemedText>
-            <ThemedText type="small" style={[styles.modalSubtitle, { color: theme.textSecondary }]}>
-              Identifique a região do corpo ou lesão (ex: Pé Esquerdo).
-            </ThemedText>
+            <ThemedText style={styles.albumModalTitle}>Novo álbum</ThemedText>
 
-            <TextInput
-              style={[
-                styles.modalInput,
-                {
-                  color: theme.text,
-                  backgroundColor: theme.backgroundElement,
-                  borderColor: `${theme.text}20`,
-                },
-              ]}
-              placeholder="Ex: Pé Esquerdo"
-              placeholderTextColor={theme.textSecondary}
+            <OutlinedTextField
+              label="Nome do álbum"
+              required
               value={newAlbumName}
               onChangeText={setNewAlbumName}
               autoFocus
               maxLength={80}
-              returnKeyType="next"
               editable={!isCreatingAlbum}
+              surfaceBackgroundColor={theme.background}
             />
 
-            <TextInput
-              style={[
-                styles.modalInput,
-                styles.albumDescriptionInput,
-                {
-                  color: theme.text,
-                  backgroundColor: theme.backgroundElement,
-                  borderColor: `${theme.text}20`,
-                },
-              ]}
-              placeholder="Descrição (opcional): local exato, características da lesão..."
-              placeholderTextColor={theme.textSecondary}
+            <OutlinedTextField
+              label="Descrição"
               value={newAlbumDescription}
               onChangeText={setNewAlbumDescription}
               multiline
               numberOfLines={3}
-              textAlignVertical="top"
               maxLength={300}
               editable={!isCreatingAlbum}
+              surfaceBackgroundColor={theme.background}
             />
 
-            <View style={styles.modalActions}>
+            <View style={styles.albumModalActions}>
               <Pressable
-                onPress={handleCloseCreateModal}
+                onPress={handleCloseCreateAlbum}
                 disabled={isCreatingAlbum}
                 style={({ pressed }) => [
-                  styles.modalButton,
-                  styles.cancelButton,
-                  { backgroundColor: theme.backgroundElement },
-                  pressed && styles.buttonPressed,
+                  styles.albumModalButton,
+                  { backgroundColor: theme.secondary },
+                  pressed && styles.pressed,
                 ]}
               >
                 <ThemedText type="smallBold">Cancelar</ThemedText>
@@ -912,12 +768,10 @@ export default function PatientDetailScreen() {
                 onPress={handleCreateAlbum}
                 disabled={!isAlbumNameValid || isCreatingAlbum}
                 style={({ pressed }) => [
-                  styles.modalButton,
-                  styles.createButton,
-                  {
-                    backgroundColor: isAlbumNameValid ? '#0a7ea4' : `${theme.text}25`,
-                  },
-                  pressed && isAlbumNameValid && styles.buttonPressed,
+                  styles.albumModalButton,
+                  { backgroundColor: theme.primary },
+                  (!isAlbumNameValid || isCreatingAlbum) && styles.disabledButton,
+                  pressed && isAlbumNameValid && !isCreatingAlbum && styles.pressed,
                 ]}
               >
                 {isCreatingAlbum ? (
@@ -937,260 +791,257 @@ export default function PatientDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  screenWrapper: { flex: 1 },
-  scrollView: { flex: 1 },
-  contentContainer: { paddingHorizontal: Spacing.four },
-
-  screenHeader: { alignItems: 'center', marginBottom: Spacing.four },
-  avatarCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+  screenWrapper: {
+    flex: 1,
+  },
+  flex: {
+    flex: 1,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingBottom: 8,
+  },
+  topBarActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  iconButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Spacing.three,
+  },
+  contentContainer: {
+    paddingHorizontal: 16,
+    paddingTop: Spacing.two,
+    gap: Spacing.four,
+  },
+  heroSection: {
+    alignItems: 'center',
+    gap: 6,
+  },
+  avatarCircle: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
     overflow: 'hidden',
+    marginBottom: 6,
   },
   avatarImage: {
     width: '100%',
     height: '100%',
   },
-  avatarInitials: { fontSize: 32, opacity: 0.8 },
-  patientName: { textAlign: 'center', marginBottom: Spacing.one },
-  patientId: { opacity: 0.6 },
-
-  clinicalCard: {
-    borderRadius: Spacing.three,
-    borderWidth: 1,
-    padding: Spacing.three,
-    gap: Spacing.three,
-    marginBottom: Spacing.five,
+  avatarInitials: {
+    fontSize: 36,
+    fontWeight: '600',
+    lineHeight: 42,
   },
-  cardHeaderTitle: {
-    fontSize: 15,
+  personName: {
+    fontSize: 24,
+    fontWeight: '600',
+    lineHeight: 30,
+    textAlign: 'center',
+  },
+  recordText: {
+    opacity: 0.72,
+  },
+  consentPill: {
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+  },
+  consentPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  sectionBlock: {
+    gap: 8,
+  },
+  sectionLabel: {
+    fontSize: 13,
+    paddingHorizontal: 8,
+    letterSpacing: 0.2,
+  },
+  infoCard: {
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
   },
   infoRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: Spacing.two,
-  },
-  infoIconFallback: {
-    fontSize: 15,
-    marginTop: 2,
+    gap: 12,
+    paddingVertical: 12,
   },
   infoContent: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
   infoLabel: {
     fontSize: 12,
+    fontWeight: '500',
+    opacity: 0.85,
   },
   infoValue: {
     fontSize: 15,
-    lineHeight: 20,
+    lineHeight: 21,
   },
-  consentBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.two,
-    borderWidth: 1,
-    marginTop: Spacing.one,
+  infoDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 30,
   },
-  consentBadgeText: {
-    fontSize: 13,
-    fontWeight: '600',
-    flex: 1,
+  segmentedGap: {
+    marginBottom: 3,
   },
-
-  albumsContainer: { gap: Spacing.three },
-  sectionTitle: { fontSize: 16, marginBottom: Spacing.two },
-  loader: { marginTop: Spacing.four },
-  emptyText: { opacity: 0.5, fontStyle: 'italic' },
-
-  albumCardWrapper: { backgroundColor: 'transparent' },
   albumCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: Spacing.four,
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    gap: Spacing.three,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    gap: 12,
   },
-  albumInfo: { flex: 1, backgroundColor: 'transparent' },
-  albumTitle: { fontSize: 16 },
-  albumDescription: { fontSize: 13, marginTop: 2, lineHeight: 18 },
-  albumData: { opacity: 0.7, fontSize: 14, marginTop: 2 },
-  iconFallback: { fontSize: 20 },
-  chevronFallback: { fontSize: 22, opacity: 0.4 },
-
+  albumIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  albumInfo: {
+    flex: 1,
+    gap: 1,
+  },
+  albumTitle: {
+    fontSize: 15,
+  },
+  albumMeta: {
+    fontSize: 12,
+  },
+  albumCount: {
+    fontSize: 12,
+    opacity: 0.7,
+  },
+  loader: {
+    marginVertical: Spacing.five,
+  },
+  emptyCard: {
+    borderRadius: 20,
+    paddingVertical: Spacing.four,
+    paddingHorizontal: Spacing.three,
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  emptyText: {
+    textAlign: 'center',
+    opacity: 0.78,
+  },
+  modalTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  modalTopLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  modalTopTitle: {
+    fontSize: 20,
+    fontWeight: '600',
+  },
+  savePillButton: {
+    minWidth: 84,
+    height: 38,
+    paddingHorizontal: 20,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  savePillText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  editFormContainer: {
+    paddingHorizontal: 20,
+    paddingTop: Spacing.three,
+    gap: 14,
+  },
+  consentBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: 14,
+    borderRadius: 8,
+    gap: 12,
+    marginTop: 4,
+  },
+  consentBoxText: {
+    flex: 1,
+    lineHeight: 19,
+  },
+  bottomSaveButton: {
+    marginTop: Spacing.two,
+    height: 52,
+    borderRadius: 26,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  bottomSaveButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
     justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.four,
+    paddingHorizontal: 20,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
   },
-  modalCard: {
-    width: '100%',
-    maxWidth: 420,
-    borderRadius: Spacing.three,
+  albumModalCard: {
+    borderRadius: 24,
     borderWidth: 1,
-    padding: Spacing.four,
-    gap: Spacing.three,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.25,
-        shadowRadius: 16,
-      },
-      android: { elevation: 10 },
-    }),
+    padding: 20,
+    gap: 14,
   },
-  modalTitle: {
+  albumModalTitle: {
     fontSize: 20,
+    fontWeight: '600',
   },
-  modalSubtitle: {
-    marginTop: -Spacing.two,
-  },
-  modalInput: {
-    borderWidth: 1,
-    borderRadius: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Platform.OS === 'ios' ? 12 : 10,
-    fontSize: 16,
-  },
-  albumDescriptionInput: {
-    minHeight: 80,
-  },
-  modalActions: {
+  albumModalActions: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: Spacing.two,
-    marginTop: Spacing.one,
+    gap: 10,
+    marginTop: 4,
   },
-  modalButton: {
-    minWidth: 96,
-    paddingVertical: 11,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.two,
+  albumModalButton: {
+    flex: 1,
+    height: 46,
+    borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cancelButton: {},
-  createButton: {},
   createButtonText: {
     color: '#ffffff',
   },
-  buttonPressed: {
-    opacity: 0.8,
+  disabledButton: {
+    opacity: 0.42,
   },
-
-  headerMenuButton: {
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerMenuFallback: {
-    fontSize: 22,
-    fontWeight: '700',
-    lineHeight: 24,
-  },
-  optionsBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.2)',
-  },
-  optionsMenu: {
-    position: 'absolute',
-    right: Spacing.three,
-    minWidth: 200,
-    borderRadius: Spacing.three,
-    borderWidth: 1,
-    overflow: 'hidden',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.2,
-        shadowRadius: 12,
-      },
-      android: { elevation: 8 },
-    }),
-  },
-  optionsMenuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: 14,
-  },
-  optionsDivider: {
-    height: StyleSheet.hairlineWidth,
-  },
-  editOptionText: {
-    fontSize: 15,
-  },
-  deleteIconFallback: {
-    fontSize: 16,
-  },
-  deleteOptionText: {
-    color: '#ef4444',
-    fontSize: 15,
-  },
-
-  editModalCard: {
-    width: '100%',
-    maxWidth: 460,
-    maxHeight: '85%',
-    borderRadius: Spacing.three,
-    borderWidth: 1,
-    padding: Spacing.four,
-    gap: Spacing.three,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.25,
-        shadowRadius: 16,
-      },
-      android: { elevation: 10 },
-    }),
-  },
-  editFormContent: {
-    gap: Spacing.three,
-    paddingBottom: Spacing.one,
-  },
-  editRow: {
-    flexDirection: 'row',
-    gap: Spacing.two,
-  },
-  editFieldGroup: {
-    gap: Spacing.one,
-  },
-  editLabel: {
-    fontSize: 13,
-    opacity: 0.85,
-  },
-  requiredAsterisk: {
-    color: '#ef4444',
-  },
-  editTextArea: {
-    minHeight: 88,
-  },
-  editConsentBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    padding: Spacing.three,
-    borderRadius: Spacing.two,
-    borderWidth: 1,
-  },
-  editConsentText: {
-    flex: 1,
-    fontSize: 13,
+  pressed: {
+    opacity: 0.72,
   },
 });

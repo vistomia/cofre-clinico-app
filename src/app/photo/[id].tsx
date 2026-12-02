@@ -2,7 +2,6 @@ import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } 
 import { Image, type ImageLoadEventData } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { SymbolView } from 'expo-symbols';
 import {
   ActivityIndicator,
   Alert,
@@ -29,6 +28,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { AppIcon } from '@/components/ui/app-icon';
 import { Spacing } from '@/constants/theme';
 import type { Photo } from '@/database';
 import { usePhotoRepository } from '@/hooks/use-photos';
@@ -686,12 +686,7 @@ export default function PhotoViewerScreen() {
             accessibilityLabel="Voltar para o álbum"
             style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
           >
-            <SymbolView
-              name="chevron.left"
-              size={22}
-              tintColor="#ffffff"
-              fallback={<Text style={styles.iconFallback}>‹</Text>}
-            />
+            <AppIcon name="chevron.left" size={22} color="#ffffff" />
           </Pressable>
 
           <View style={styles.headerCenter}>
@@ -716,12 +711,7 @@ export default function PhotoViewerScreen() {
                 accessibilityLabel="Informações e descrição da foto"
                 style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
               >
-                <SymbolView
-                  name="info.circle"
-                  size={20}
-                  tintColor="#ffffff"
-                  fallback={<Text style={styles.iconFallback}>i</Text>}
-                />
+                <AppIcon name="info.circle" size={20} color="#ffffff" />
               </Pressable>
 
               <Pressable
@@ -735,12 +725,7 @@ export default function PhotoViewerScreen() {
                 {isDeleting ? (
                   <ActivityIndicator size="small" color="#ffffff" />
                 ) : (
-                  <SymbolView
-                    name="trash"
-                    size={20}
-                    tintColor="#ffffff"
-                    fallback={<Text style={styles.iconFallback}>🗑</Text>}
-                  />
+                  <AppIcon name="trash" size={20} color="#ffffff" />
                 )}
               </Pressable>
             </View>
@@ -767,13 +752,12 @@ export default function PhotoViewerScreen() {
                 pressed && styles.pressed,
               ]}
             >
-              <SymbolView
+              <AppIcon
                 name="ruler"
                 size={14}
-                tintColor={
+                color={
                   currentPhoto.woundSize?.trim() ? '#ffffff' : 'rgba(255, 255, 255, 0.85)'
                 }
-                fallback={<Text style={styles.quickActionIconFallback}>📏</Text>}
               />
               <Text style={styles.quickActionText}>
                 {currentPhoto.woundSize?.trim()
@@ -792,13 +776,12 @@ export default function PhotoViewerScreen() {
                 pressed && styles.pressed,
               ]}
             >
-              <SymbolView
+              <AppIcon
                 name="text.alignleft"
                 size={14}
-                tintColor={
+                color={
                   currentPhoto.description?.trim() ? '#ffffff' : 'rgba(255, 255, 255, 0.85)'
                 }
-                fallback={<Text style={styles.quickActionIconFallback}>📝</Text>}
               />
               <Text
                 style={[
@@ -824,12 +807,7 @@ export default function PhotoViewerScreen() {
                 pressed && hasPrevious && styles.pressed,
               ]}
             >
-              <SymbolView
-                name="chevron.left"
-                size={20}
-                tintColor="#ffffff"
-                fallback={<Text style={styles.navFallback}>‹</Text>}
-              />
+              <AppIcon name="chevron.left" size={20} color="#ffffff" />
             </Pressable>
 
             <Pressable onPress={() => handleOpenInfoModal()} style={styles.metaContainer}>
@@ -855,12 +833,7 @@ export default function PhotoViewerScreen() {
                 pressed && hasNext && styles.pressed,
               ]}
             >
-              <SymbolView
-                name="chevron.right"
-                size={20}
-                tintColor="#ffffff"
-                fallback={<Text style={styles.navFallback}>›</Text>}
-              />
+              <AppIcon name="chevron.right" size={20} color="#ffffff" />
             </Pressable>
           </View>
         </View>
@@ -897,12 +870,7 @@ export default function PhotoViewerScreen() {
                 accessibilityLabel="Fechar informações"
                 style={({ pressed }) => [styles.infoCloseButton, pressed && styles.pressed]}
               >
-                <SymbolView
-                  name="xmark"
-                  size={16}
-                  tintColor="#ffffff"
-                  fallback={<Text style={styles.infoCloseFallback}>✕</Text>}
-                />
+                <AppIcon name="xmark" size={16} color="#ffffff" />
               </Pressable>
             </View>
 
@@ -967,12 +935,7 @@ export default function PhotoViewerScreen() {
                 <Text style={styles.infoSectionTitle}>Câmera</Text>
                 <View style={styles.infoCard}>
                   <View style={styles.infoRow}>
-                    <SymbolView
-                      name="camera"
-                      size={16}
-                      tintColor="#0a7ea4"
-                      fallback={<Text style={styles.infoIconFallback}>📷</Text>}
-                    />
+                    <AppIcon name="camera" size={16} color="#25776f" />
                     <View style={styles.infoRowContent}>
                       <Text style={styles.infoRowLabel}>Configuração da Câmera</Text>
                       <Text style={styles.infoRowValue}>
@@ -984,12 +947,7 @@ export default function PhotoViewerScreen() {
                   <View style={styles.infoRowDivider} />
 
                   <View style={styles.infoRow}>
-                    <SymbolView
-                      name="calendar"
-                      size={16}
-                      tintColor="#0a7ea4"
-                      fallback={<Text style={styles.infoIconFallback}>📅</Text>}
-                    />
+                    <AppIcon name="calendar" size={16} color="#25776f" />
                     <View style={styles.infoRowContent}>
                       <Text style={styles.infoRowLabel}>Data e Hora</Text>
                       <Text style={styles.infoRowValue}>
@@ -1005,12 +963,7 @@ export default function PhotoViewerScreen() {
                 <Text style={styles.infoSectionTitle}>Proporções e Arquivo</Text>
                 <View style={styles.infoCard}>
                   <View style={styles.infoRow}>
-                    <SymbolView
-                      name="aspectratio"
-                      size={16}
-                      tintColor="#0a7ea4"
-                      fallback={<Text style={styles.infoIconFallback}>📐</Text>}
-                    />
+                    <AppIcon name="aspectratio" size={16} color="#25776f" />
                     <View style={styles.infoRowContent}>
                       <Text style={styles.infoRowLabel}>Proporção</Text>
                       <Text style={styles.infoRowValue}>
@@ -1022,11 +975,10 @@ export default function PhotoViewerScreen() {
                   <View style={styles.infoRowDivider} />
 
                   <View style={styles.infoRow}>
-                    <SymbolView
+                    <AppIcon
                       name="arrow.up.left.and.arrow.down.right"
                       size={16}
-                      tintColor="#0a7ea4"
-                      fallback={<Text style={styles.infoIconFallback}>↔</Text>}
+                      color="#25776f"
                     />
                     <View style={styles.infoRowContent}>
                       <Text style={styles.infoRowLabel}>Dimensões</Text>
@@ -1039,12 +991,7 @@ export default function PhotoViewerScreen() {
                   <View style={styles.infoRowDivider} />
 
                   <View style={styles.infoRow}>
-                    <SymbolView
-                      name="internaldrive"
-                      size={16}
-                      tintColor="#0a7ea4"
-                      fallback={<Text style={styles.infoIconFallback}>💾</Text>}
-                    />
+                    <AppIcon name="internaldrive" size={16} color="#25776f" />
                     <View style={styles.infoRowContent}>
                       <Text style={styles.infoRowLabel}>Tamanho do Arquivo</Text>
                       <Text style={styles.infoRowValue}>{formatFileSize(displayFileSize)}</Text>
@@ -1187,7 +1134,7 @@ const styles = StyleSheet.create({
   },
   quickActionPillFilled: {
     backgroundColor: 'rgba(10, 126, 164, 0.35)',
-    borderColor: '#0a7ea4',
+    borderColor: '#036259',
   },
   quickActionIconFallback: {
     fontSize: 13,
@@ -1340,7 +1287,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: Spacing.three,
     borderRadius: Spacing.two,
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import {
   ActivityIndicator,
   Alert,
@@ -18,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BatchPhotosStrip } from '@/components/batch-photos-strip';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { AppIcon } from '@/components/ui/app-icon';
 import { Spacing } from '@/constants/theme';
 import { saveBatchPhotosToAlbum, useBatchCapture } from '@/context/batch-capture-context';
 import type { Album, Patient } from '@/database';
@@ -265,7 +265,7 @@ export default function SelectAlbumScreen() {
           <View
             style={[
               styles.contactAvatar,
-              { backgroundColor: '#0a7ea422' },
+              { backgroundColor: '#03625920' },
             ]}
           >
             <ThemedText type="smallBold" style={styles.contactAvatarText}>
@@ -277,7 +277,11 @@ export default function SelectAlbumScreen() {
             <ThemedText type="small" style={[styles.contactBannerLabel, { color: theme.textSecondary }]}>
               Contato selecionado
             </ThemedText>
-            <ThemedText type="smallBold" style={styles.contactBannerName} numberOfLines={1}>
+            <ThemedText
+              type="smallBold"
+              style={[styles.contactBannerName, { color: theme.personName }]}
+              numberOfLines={1}
+            >
               {displayPatientName}
             </ThemedText>
             {Boolean(displayMedicalRecord) && (
@@ -315,15 +319,10 @@ export default function SelectAlbumScreen() {
         <View
           style={[
             styles.searchBar,
-            { backgroundColor: theme.text ? `${theme.text}10` : '#e5e5ea' },
+            { backgroundColor: theme.secondary },
           ]}
         >
-          <SymbolView
-            name="magnifyingglass"
-            size={18}
-            tintColor={theme.textSecondary}
-            fallback={<ThemedText style={styles.searchIconFallback}>🔍</ThemedText>}
-          />
+          <AppIcon name="magnifyingglass" size={18} color={theme.primary} />
           <TextInput
             style={[styles.searchInput, { color: theme.text }]}
             placeholder="Pesquisar álbum na galeria"
@@ -342,12 +341,7 @@ export default function SelectAlbumScreen() {
               accessibilityLabel="Limpar pesquisa"
               style={({ pressed }) => [pressed && styles.pressed]}
             >
-              <SymbolView
-                name="xmark.circle.fill"
-                size={18}
-                tintColor={theme.textSecondary}
-                fallback={<ThemedText style={styles.clearFallback}>✕</ThemedText>}
-              />
+              <AppIcon name="xmark.circle.fill" size={18} color={theme.textSecondary} />
             </Pressable>
           )}
         </View>
@@ -359,7 +353,7 @@ export default function SelectAlbumScreen() {
           </ThemedText>
 
           {loading ? (
-            <ActivityIndicator style={styles.loader} color="#0a7ea4" />
+            <ActivityIndicator style={styles.loader} color="#036259" />
           ) : filteredAlbums.length === 0 ? (
             <View
               style={[
@@ -370,11 +364,10 @@ export default function SelectAlbumScreen() {
                 },
               ]}
             >
-              <SymbolView
+              <AppIcon
                 name="folder.badge.questionmark"
                 size={36}
-                tintColor={theme.textSecondary}
-                fallback={<ThemedText style={styles.emptyIconFallback}>📁</ThemedText>}
+                color={theme.textSecondary}
               />
               <ThemedText type="smallBold" style={styles.emptyTitle}>
                 {trimmedQuery
@@ -396,12 +389,7 @@ export default function SelectAlbumScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Criar novo álbum"
               >
-                <SymbolView
-                  name="folder.badge.plus"
-                  size={18}
-                  tintColor="#ffffff"
-                  fallback={<ThemedText style={styles.buttonIconFallback}>+</ThemedText>}
-                />
+                <AppIcon name="folder.badge.plus" size={18} color="#ffffff" />
                 <ThemedText style={styles.emptyCreateButtonText}>
                   {trimmedQuery ? `Criar álbum "${trimmedQuery}"` : 'Criar novo álbum'}
                 </ThemedText>
@@ -419,8 +407,8 @@ export default function SelectAlbumScreen() {
                     style={({ pressed }) => [
                       styles.albumCard,
                       {
-                        borderColor: isSelected ? '#0a7ea4' : `${theme.text}20`,
-                        backgroundColor: isSelected ? '#0a7ea412' : theme.background,
+                        borderColor: isSelected ? '#036259' : theme.secondary,
+                        backgroundColor: isSelected ? '#d3e7e7' : theme.background,
                       },
                       pressed && !isSavingBatch && { opacity: 0.78 },
                     ]}
@@ -428,11 +416,10 @@ export default function SelectAlbumScreen() {
                     accessibilityState={{ selected: isSelected }}
                     accessibilityLabel={`Selecionar álbum ${album.name}`}
                   >
-                    <SymbolView
+                    <AppIcon
                       name="photo.stack"
                       size={22}
-                      tintColor={isSelected ? '#0a7ea4' : theme.text}
-                      fallback={<ThemedText style={styles.albumIconFallback}>📁</ThemedText>}
+                      color={isSelected ? '#036259' : theme.text}
                     />
 
                     <View style={styles.albumInfo}>
@@ -460,18 +447,13 @@ export default function SelectAlbumScreen() {
                       style={[
                         styles.radioOuter,
                         {
-                          borderColor: isSelected ? '#0a7ea4' : `${theme.text}35`,
-                          backgroundColor: isSelected ? '#0a7ea4' : 'transparent',
+                          borderColor: isSelected ? '#036259' : `${theme.text}35`,
+                          backgroundColor: isSelected ? '#036259' : 'transparent',
                         },
                       ]}
                     >
                       {isSelected && (
-                        <SymbolView
-                          name="checkmark"
-                          size={12}
-                          tintColor="#ffffff"
-                          fallback={<ThemedText style={styles.checkFallback}>✓</ThemedText>}
-                        />
+                        <AppIcon name="checkmark" size={13} color="#ffffff" />
                       )}
                     </View>
                   </Pressable>
@@ -488,8 +470,8 @@ export default function SelectAlbumScreen() {
           style={({ pressed }) => [
             styles.createNewAlbumCard,
             {
-              borderColor: '#0a7ea4',
-              backgroundColor: '#0a7ea410',
+              borderColor: '#036259',
+              backgroundColor: theme.secondary,
             },
             pressed && !isSavingBatch && styles.pressed,
           ]}
@@ -497,12 +479,7 @@ export default function SelectAlbumScreen() {
           accessibilityLabel="Criar um novo álbum"
         >
           <View style={styles.createNewAlbumIcon}>
-            <SymbolView
-              name="folder.badge.plus"
-              size={22}
-              tintColor="#0a7ea4"
-              fallback={<ThemedText style={styles.createAlbumIconFallback}>+</ThemedText>}
-            />
+            <AppIcon name="folder.badge.plus" size={22} color="#036259" />
           </View>
           <View style={styles.createNewAlbumTextGroup}>
             <ThemedText type="smallBold" style={styles.createNewAlbumTitle}>
@@ -550,12 +527,7 @@ export default function SelectAlbumScreen() {
             </>
           ) : (
             <>
-              <SymbolView
-                name="checkmark"
-                size={18}
-                tintColor="#ffffff"
-                fallback={<ThemedText style={styles.buttonIconFallback}>✓</ThemedText>}
-              />
+              <AppIcon name="checkmark" size={18} color="#ffffff" />
               <ThemedText style={styles.saveButtonText}>
                 {!selectedAlbum
                   ? 'Selecione um álbum acima'
@@ -713,7 +685,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   contactAvatarText: {
-    color: '#0a7ea4',
+    color: '#036259',
     fontSize: 16,
   },
   contactBannerInfo: {
@@ -730,7 +702,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   changeLink: {
-    color: '#0a7ea4',
+    color: '#036259',
     fontSize: 14,
   },
   searchBar: {
@@ -828,7 +800,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
     paddingHorizontal: Spacing.four,
     paddingVertical: 12,
     borderRadius: 12,
@@ -858,12 +830,12 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 12,
-    backgroundColor: '#0a7ea41c',
+    backgroundColor: '#0362591c',
     alignItems: 'center',
     justifyContent: 'center',
   },
   createAlbumIconFallback: {
-    color: '#0a7ea4',
+    color: '#036259',
     fontSize: 22,
     fontWeight: '700',
   },
@@ -872,7 +844,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   createNewAlbumTitle: {
-    color: '#0a7ea4',
+    color: '#036259',
     fontSize: 15,
   },
   createNewAlbumSubtitle: {
@@ -896,7 +868,7 @@ const styles = StyleSheet.create({
     paddingVertical: 15,
     paddingHorizontal: Spacing.three,
     borderRadius: 14,
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
   },
   saveButtonDisabled: {
     opacity: 0.45,
@@ -956,7 +928,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   modalPrimaryButton: {
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
   },
   modalPrimaryText: {
     color: '#ffffff',

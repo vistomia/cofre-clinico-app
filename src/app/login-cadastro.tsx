@@ -10,7 +10,7 @@ export default function WelcomeScreen() {
 
   return (
     <LinearGradient
-      colors={['#EAF5F4', '#F4F9F8', '#E2F0EE']}
+      colors={['#f2f7f6', '#f2f7f6', '#d3e7e7']}
       style={styles.container}
     >
       <SafeAreaView style={styles.safeArea}>
@@ -82,13 +82,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 22,
     fontWeight: 'bold',
-    color: '#006B66',
+    color: '#036259',
     marginBottom: Spacing.two,
     textAlign: 'center',
   },
   description: {
     fontSize: 14,
-    color: '#0A3C38',
+    color: '#036259',
     textAlign: 'center',
     lineHeight: 22,
     paddingHorizontal: Spacing.two,
@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     width: '100%',
-    backgroundColor: '#006B66',
+    backgroundColor: '#036259',
     paddingVertical: 16,
     borderRadius: 30,
     alignItems: 'center',
@@ -112,15 +112,15 @@ const styles = StyleSheet.create({
   },
   secondaryButton: {
     width: '100%',
-    backgroundColor: 'transparent',
+    backgroundColor: '#d3e7e7',
     borderWidth: 1,
-    borderColor: '#006B66',
+    borderColor: '#036259',
     paddingVertical: 16,
     borderRadius: 30,
     alignItems: 'center',
   },
   secondaryButtonText: {
-    color: '#006B66',
+    color: '#036259',
     fontWeight: '600',
     fontSize: 16,
   },
@@ -128,6 +128,6 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
   secondaryButtonPressed: {
-    backgroundColor: 'rgba(0, 107, 102, 0.08)',
+    backgroundColor: '#c5dcd9',
   },
 });

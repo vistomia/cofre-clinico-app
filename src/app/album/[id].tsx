@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Image } from 'expo-image';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import {
   ActivityIndicator,
   Alert,
@@ -19,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { AppIcon } from '@/components/ui/app-icon';
 import { Fab } from '@/components/ui/fab';
 import { Spacing } from '@/constants/theme';
 import type { Album, Photo } from '@/database';
@@ -405,7 +405,7 @@ export default function AlbumDetailScreen() {
                     pressed && styles.buttonPressed,
                   ]}
                 >
-                  <ThemedText type="smallBold" style={{ color: '#0a7ea4' }}>
+                  <ThemedText type="smallBold" style={{ color: '#036259' }}>
                     Cancelar
                   </ThemedText>
                 </Pressable>
@@ -426,7 +426,7 @@ export default function AlbumDetailScreen() {
                   pressed && styles.buttonPressed,
                 ]}
               >
-                <ThemedText type="smallBold" style={{ color: '#0a7ea4' }}>
+                <ThemedText type="smallBold" style={{ color: '#036259' }}>
                   {allVisibleSelected ? 'Desmarcar' : 'Todas'}
                 </ThemedText>
               </Pressable>
@@ -442,16 +442,7 @@ export default function AlbumDetailScreen() {
                   pressed && styles.buttonPressed,
                 ]}
               >
-                <SymbolView
-                  name="ellipsis"
-                  size={22}
-                  tintColor={theme.text}
-                  fallback={
-                    <ThemedText style={[styles.headerMenuFallback, { color: theme.text }]}>
-                      ⋮
-                    </ThemedText>
-                  }
-                />
+                <AppIcon name="ellipsis" size={22} color={theme.text} />
               </Pressable>
             ),
         }}
@@ -471,7 +462,7 @@ export default function AlbumDetailScreen() {
           <ThemedText type="subtitle" style={styles.albumTitle}>
             {displayAlbumName}
           </ThemedText>
-          <ThemedText type="small" style={[styles.subtitle, { color: theme.textSecondary }]}>
+          <ThemedText type="small" style={[styles.subtitle, { color: theme.personName }]}>
             {patientName ? `Paciente: ${patientName} • ` : ''}
             {photos.length} {photos.length === 1 ? 'foto protegida' : 'fotos protegidas'}
           </ThemedText>
@@ -487,12 +478,7 @@ export default function AlbumDetailScreen() {
           ]}
         >
           <View style={styles.descriptionHeader}>
-            <SymbolView
-              name="doc.text"
-              size={16}
-              tintColor={theme.textSecondary}
-              fallback={<ThemedText style={styles.descriptionIconFallback}>📝</ThemedText>}
-            />
+            <AppIcon name="doc.text" size={16} color={theme.textSecondary} />
             <ThemedText
               type="smallBold"
               style={[styles.descriptionLabel, { color: theme.textSecondary }]}
@@ -512,7 +498,7 @@ export default function AlbumDetailScreen() {
         </View>
 
         {loading ? (
-          <ActivityIndicator style={styles.loader} color="#0a7ea4" />
+          <ActivityIndicator style={styles.loader} color="#036259" />
         ) : groupedPhotos.length === 0 ? (
           <ThemedView style={styles.emptyState}>
             <ThemedText style={styles.emptyText}>
@@ -527,7 +513,7 @@ export default function AlbumDetailScreen() {
                 <View
                   style={[
                     styles.datePill,
-                    { backgroundColor: theme.text ? `${theme.text}10` : '#e5e5ea' },
+                    { backgroundColor: theme.secondary },
                   ]}
                 >
                   <ThemedText style={styles.datePillText}>{group.date}</ThemedText>
@@ -579,14 +565,7 @@ export default function AlbumDetailScreen() {
                               ]}
                             >
                               {isSelected && (
-                                <SymbolView
-                                  name="checkmark"
-                                  size={12}
-                                  tintColor="#ffffff"
-                                  fallback={
-                                    <ThemedText style={styles.selectionCheckFallback}>✓</ThemedText>
-                                  }
-                                />
+                                <AppIcon name="checkmark" size={12} color="#ffffff" />
                               )}
                             </View>
                           </View>
@@ -612,7 +591,7 @@ export default function AlbumDetailScreen() {
             ]}
             onPress={() => setShowAll(true)}
           >
-            <ThemedText type="smallBold" style={{ color: '#0a7ea4' }}>
+            <ThemedText type="smallBold" style={{ color: '#036259' }}>
               Carregar histórico completo ({photos.length - INITIAL_VISIBLE_COUNT} fotos anteriores)
             </ThemedText>
           </Pressable>
@@ -651,12 +630,7 @@ export default function AlbumDetailScreen() {
                   pressed && !isDeletingPhotos && styles.buttonPressed,
                 ]}
               >
-                <SymbolView
-                  name="rectangle.split.2x1"
-                  size={16}
-                  tintColor="#ffffff"
-                  fallback={<ThemedText style={styles.selectionDeleteIconFallback}>◫</ThemedText>}
-                />
+                <AppIcon name="rectangle.split.2x1" size={16} color="#ffffff" />
                 <ThemedText type="smallBold" style={styles.selectionDeleteText}>
                   Comparar
                 </ThemedText>
@@ -678,14 +652,7 @@ export default function AlbumDetailScreen() {
                 <ActivityIndicator size="small" color="#ffffff" />
               ) : (
                 <>
-                  <SymbolView
-                    name="trash"
-                    size={16}
-                    tintColor="#ffffff"
-                    fallback={
-                      <ThemedText style={styles.selectionDeleteIconFallback}>🗑</ThemedText>
-                    }
-                  />
+                  <AppIcon name="trash" size={16} color="#ffffff" />
                   <ThemedText type="smallBold" style={styles.selectionDeleteText}>
                     {selectedCount > 0 ? `Excluir (${selectedCount})` : 'Excluir'}
                   </ThemedText>
@@ -726,12 +693,7 @@ export default function AlbumDetailScreen() {
                     pressed && { backgroundColor: `${theme.text}10` },
                   ]}
                 >
-                  <SymbolView
-                    name="rectangle.split.2x1"
-                    size={18}
-                    tintColor={theme.text}
-                    fallback={<ThemedText style={styles.optionIconFallback}>◫</ThemedText>}
-                  />
+                  <AppIcon name="rectangle.split.2x1" size={18} color={theme.text} />
                   <ThemedText type="smallBold" style={styles.editOptionText}>
                     Comparar Fotos
                   </ThemedText>
@@ -751,12 +713,7 @@ export default function AlbumDetailScreen() {
                     pressed && { backgroundColor: `${theme.text}10` },
                   ]}
                 >
-                  <SymbolView
-                    name="checkmark.circle"
-                    size={18}
-                    tintColor={theme.text}
-                    fallback={<ThemedText style={styles.optionIconFallback}>☑</ThemedText>}
-                  />
+                  <AppIcon name="checkmark.circle" size={18} color={theme.text} />
                   <ThemedText type="smallBold" style={styles.editOptionText}>
                     Selecionar Fotos
                   </ThemedText>
@@ -774,12 +731,7 @@ export default function AlbumDetailScreen() {
                 pressed && { backgroundColor: `${theme.text}10` },
               ]}
             >
-              <SymbolView
-                name="pencil"
-                size={18}
-                tintColor={theme.text}
-                fallback={<ThemedText style={styles.optionIconFallback}>✎</ThemedText>}
-              />
+              <AppIcon name="pencil" size={18} color={theme.text} />
               <ThemedText type="smallBold" style={styles.editOptionText}>
                 Editar Álbum
               </ThemedText>
@@ -795,12 +747,7 @@ export default function AlbumDetailScreen() {
                 pressed && { backgroundColor: `${theme.text}10` },
               ]}
             >
-              <SymbolView
-                name="trash"
-                size={18}
-                tintColor="#ef4444"
-                fallback={<ThemedText style={styles.optionIconFallback}>🗑</ThemedText>}
-              />
+              <AppIcon name="trash" size={18} color="#ef4444" />
               <ThemedText type="smallBold" style={styles.deleteOptionText}>
                 Excluir Álbum
               </ThemedText>
@@ -900,7 +847,7 @@ export default function AlbumDetailScreen() {
                 disabled={!isEditValid || isSavingEdit}
                 style={({ pressed }) => [
                   styles.modalButton,
-                  { backgroundColor: isEditValid ? '#0a7ea4' : `${theme.text}25` },
+                  { backgroundColor: isEditValid ? '#036259' : `${theme.text}25` },
                   pressed && isEditValid && styles.buttonPressed,
                 ]}
               >
@@ -993,7 +940,7 @@ const styles = StyleSheet.create({
   },
   photoGridItemSelected: {
     borderWidth: 2.5,
-    borderColor: '#0a7ea4',
+    borderColor: '#036259',
   },
   photoImage: {
     width: '100%',
@@ -1006,7 +953,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   selectionOverlaySelected: {
-    backgroundColor: 'rgba(10, 126, 164, 0.22)',
+    backgroundColor: 'rgba(3, 98, 89, 0.22)',
   },
   selectionBadge: {
     width: 22,
@@ -1021,7 +968,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.3)',
   },
   selectionBadgeSelected: {
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
     borderWidth: 1.5,
     borderColor: '#ffffff',
   },
@@ -1076,7 +1023,7 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     paddingHorizontal: Spacing.three,
     borderRadius: Spacing.two,
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
   },
   selectionDeleteButton: {
     flexDirection: 'row',

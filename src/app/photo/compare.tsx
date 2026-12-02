@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { SymbolView } from 'expo-symbols';
 import {
   ActivityIndicator,
   Alert,
@@ -21,6 +20,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { AppIcon } from '@/components/ui/app-icon';
 import { Spacing } from '@/constants/theme';
 import type { Photo } from '@/database';
 import { usePhotoRepository } from '@/hooks/use-photos';
@@ -554,12 +554,7 @@ export default function PhotoCompareScreen() {
             >
               <View style={styles.dividerLine} />
               <View style={styles.dividerKnob}>
-                <SymbolView
-                  name="chevron.left.chevron.right"
-                  size={16}
-                  tintColor="#000000"
-                  fallback={<Text style={styles.knobFallback}>◀ ▶</Text>}
-                />
+                <AppIcon name="chevron.left.chevron.right" size={16} color="#000000" />
               </View>
             </Animated.View>
           </GestureDetector>
@@ -618,12 +613,7 @@ export default function PhotoCompareScreen() {
           accessibilityLabel="Voltar para o álbum"
           style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
         >
-          <SymbolView
-            name="chevron.left"
-            size={22}
-            tintColor="#ffffff"
-            fallback={<Text style={styles.iconFallback}>‹</Text>}
-          />
+          <AppIcon name="chevron.left" size={22} color="#ffffff" />
         </Pressable>
 
         <View style={styles.headerCenter}>
@@ -645,12 +635,7 @@ export default function PhotoCompareScreen() {
                 accessibilityLabel="Inverter lado das fotos"
                 style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
               >
-                <SymbolView
-                  name="arrow.left.arrow.right"
-                  size={18}
-                  tintColor="#ffffff"
-                  fallback={<Text style={styles.iconFallback}>⇄</Text>}
-                />
+                <AppIcon name="arrow.left.arrow.right" size={18} color="#ffffff" />
               </Pressable>
 
               <Pressable
@@ -660,12 +645,7 @@ export default function PhotoCompareScreen() {
                 accessibilityLabel="Resetar zoom e separador"
                 style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
               >
-                <SymbolView
-                  name="arrow.counterclockwise"
-                  size={18}
-                  tintColor="#ffffff"
-                  fallback={<Text style={styles.iconFallback}>↺</Text>}
-                />
+                <AppIcon name="arrow.counterclockwise" size={18} color="#ffffff" />
               </Pressable>
             </>
           )}
@@ -881,7 +861,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.22)',
   },
   sideBadgeActive: {
-    borderColor: '#0a7ea4',
+    borderColor: '#036259',
     backgroundColor: 'rgba(10, 126, 164, 0.45)',
   },
   sideBadgeRight: {
@@ -970,7 +950,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   segmentButtonActive: {
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
   },
   segmentButtonText: {
     color: 'rgba(255, 255, 255, 0.8)',

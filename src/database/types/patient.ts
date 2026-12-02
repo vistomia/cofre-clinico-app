@@ -8,6 +8,7 @@ export interface Patient {
   notes: string | null;
   avatarUri: string | null;
   consent: boolean;
+  isFavorite: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -21,6 +22,7 @@ export interface CreatePatientInput {
   notes?: string | null;
   avatarUri?: string | null;
   consent: boolean;
+  isFavorite?: boolean;
 }
 
 export type UpdatePatientInput = Partial<CreatePatientInput>;
@@ -35,6 +37,7 @@ export interface PatientRow {
   notes: string | null;
   avatar_uri: string | null;
   consent: number;
+  is_favorite?: number;
   created_at: string;
   updated_at: string;
 }

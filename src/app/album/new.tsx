@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { AppIcon } from '@/components/ui/app-icon';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -46,7 +46,7 @@ export default function NewAlbumScreen() {
         <ThemedView style={styles.header}>
           <ThemedText type="title">Novo Álbum</ThemedText>
           {patientName && (
-            <ThemedText type="default" style={styles.subtitle}>
+            <ThemedText type="default" style={[styles.subtitle, { color: theme.personName }]}>
               Paciente: {patientName}
             </ThemedText>
           )}
@@ -59,12 +59,12 @@ export default function NewAlbumScreen() {
             <ThemedText type="defaultSemiBold" style={styles.label}>
               Nome do Álbum <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
             </ThemedText>
-            <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
-              <SymbolView name="folder" size={20} tintColor={theme.text ? `${theme.text}60` : '#8e8e93'} />
+            <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.secondary }]}>
+              <AppIcon name="folder" size={20} color={theme.primary} />
               <TextInput
                 style={[styles.input, { color: theme.text }]}
                 placeholder="Ex: Úlcera sacral"
-                placeholderTextColor={theme.text ? `${theme.text}60` : '#8e8e93'}
+                placeholderTextColor={theme.textSecondary}
                 value={albumName}
                 onChangeText={setAlbumName}
                 autoFocus
@@ -78,11 +78,11 @@ export default function NewAlbumScreen() {
           {/* Campo: Descrição (Opcional) */}
           <ThemedView style={styles.inputGroup}>
             <ThemedText type="defaultSemiBold" style={styles.label}>Descrição (Opcional)</ThemedText>
-            <ThemedView style={[styles.inputAreaWrapper, { backgroundColor: theme.text ? `${theme.text}10` : '#f2f2f7' }]}>
+            <ThemedView style={[styles.inputAreaWrapper, { backgroundColor: theme.secondary }]}>
               <TextInput
                 style={[styles.textArea, { color: theme.text }]}
                 placeholder="Contexto clínico, detalhes do local ou observações do caso..."
-                placeholderTextColor={theme.text ? `${theme.text}60` : '#8e8e93'}
+                placeholderTextColor={theme.textSecondary}
                 value={description}
                 onChangeText={setDescription}
                 multiline
@@ -102,11 +102,11 @@ export default function NewAlbumScreen() {
         style={({ pressed }) => [
           styles.saveButton,
           { bottom: safeAreaInsets.bottom + Spacing.four },
-          { backgroundColor: isFormValid ? '#0a7ea4' : (theme.text ? `${theme.text}30` : '#d1d1d6') },
+          { backgroundColor: isFormValid ? '#036259' : `${theme.text}30` },
           pressed && isFormValid && styles.saveButtonPressed
         ]}
       >
-        <SymbolView name="checkmark" size={24} tintColor="#ffffff" />
+        <AppIcon name="checkmark" size={24} color="#ffffff" />
         <ThemedText style={styles.saveButtonText}>Criar Álbum</ThemedText>
       </Pressable>
     </ThemedView>

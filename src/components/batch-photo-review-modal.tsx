@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
-import { SymbolView } from 'expo-symbols';
 import {
   ActivityIndicator,
   Alert,
@@ -14,6 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppIcon } from '@/components/ui/app-icon';
 import type { CapturedBatchPhoto } from '@/context/batch-capture-context';
 
 export interface BatchPhotoReviewModalProps {
@@ -125,12 +125,7 @@ export function BatchPhotoReviewModal({
             accessibilityRole="button"
             accessibilityLabel={backLabel}
           >
-            <SymbolView
-              name="chevron.left"
-              size={16}
-              tintColor="#ffffff"
-              fallback={<Text style={styles.iconFallback}>‹</Text>}
-            />
+            <AppIcon name="chevron.left" size={16} color="#ffffff" />
             <Text style={styles.headerPillText}>{backLabel}</Text>
           </Pressable>
 
@@ -145,12 +140,7 @@ export function BatchPhotoReviewModal({
             accessibilityRole="button"
             accessibilityLabel="Remover foto atual"
           >
-            <SymbolView
-              name="trash"
-              size={16}
-              tintColor="#ff6b6b"
-              fallback={<Text style={styles.removeIconFallback}>🗑</Text>}
-            />
+            <AppIcon name="trash" size={16} color="#ff6b6b" />
             <Text style={styles.removeHeaderText}>Remover</Text>
           </Pressable>
         </View>
@@ -206,12 +196,7 @@ export function BatchPhotoReviewModal({
                     accessibilityRole="button"
                     accessibilityLabel={`Remover foto ${index + 1}`}
                   >
-                    <SymbolView
-                      name="xmark"
-                      size={10}
-                      tintColor="#ffffff"
-                      fallback={<Text style={styles.thumbRemoveFallback}>✕</Text>}
-                    />
+                    <AppIcon name="xmark" size={12} color="#ffffff" />
                   </Pressable>
                 </View>
               );
@@ -251,12 +236,7 @@ export function BatchPhotoReviewModal({
                   <ActivityIndicator size="small" color="#ffffff" />
                 ) : (
                   <>
-                    <SymbolView
-                      name="checkmark"
-                      size={16}
-                      tintColor="#ffffff"
-                      fallback={<Text style={styles.iconFallback}>✓</Text>}
-                    />
+                    <AppIcon name="checkmark" size={16} color="#ffffff" />
                     <Text style={styles.primaryButtonText}>{resolvedSaveLabel}</Text>
                   </>
                 )}
@@ -365,7 +345,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1a1a1a',
   },
   thumbCardActive: {
-    borderColor: '#0a7ea4',
+    borderColor: '#036259',
   },
   thumbImage: {
     width: '100%',
@@ -432,7 +412,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 14,
     borderRadius: 14,
-    backgroundColor: '#0a7ea4',
+    backgroundColor: '#036259',
     alignItems: 'center',
     justifyContent: 'center',
   },

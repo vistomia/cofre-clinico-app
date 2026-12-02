@@ -107,6 +107,15 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 7,
+    name: 'add_is_favorite_to_patients_table',
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE patients ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0;
+      `);
+    },
+  },
 ];
 
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {

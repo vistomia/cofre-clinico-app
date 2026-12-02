@@ -18,7 +18,7 @@ export interface FabProps {
 export function Fab({
   onPress,
   bottom,
-  backgroundColor = '#0a7ea4',
+  backgroundColor = '#036259',
   label = '+',
   children,
   accessibilityLabel,

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { DefaultTheme, ThemeProvider } from 'expo-router';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -9,10 +8,24 @@ import * as SecureStore from 'expo-secure-store';
 import { SQLiteProvider } from 'expo-sqlite';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { AppPalette } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/auth-context';
 import { BatchCaptureProvider } from '@/context/batch-capture-context';
 import { DATABASE_NAME, initializeDatabase } from '@/database';
 import SplashScreenView from './splash';
+
+const AppNavigationTheme = {
+  ...DefaultTheme,
+  colors: {
+    ...DefaultTheme.colors,
+    primary: AppPalette.primary,
+    background: AppPalette.background,
+    card: AppPalette.background,
+    text: AppPalette.text,
+    border: AppPalette.secondary,
+    notification: AppPalette.primary,
+  },
+};
 
 SplashScreen.preventAutoHideAsync();
 
@@ -79,19 +92,24 @@ function RootStack() {
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        headerTintColor: AppPalette.primary,
+        headerStyle: { backgroundColor: AppPalette.background },
+        headerTitleStyle: { color: AppPalette.text },
+        contentStyle: { backgroundColor: AppPalette.background },
+      }}
+    >
       <Stack.Screen name="login-cadastro" />
       <Stack.Screen name="login" />
       <Stack.Screen name="cadastro" />
       <Stack.Screen name="(tabs)" />
-      <Stack.Screen 
-        name="patient/[id]" 
-        options={{ 
-          headerShown: true, // true para exibir o botão nativo de voltar
-          title: 'Prontuário', 
-          headerBackTitle: 'Voltar',
-          headerShadowVisible: false
-        }} 
+      <Stack.Screen
+        name="patient/[id]"
+        options={{
+          headerShown: false,
+        }}
       />
       <Stack.Screen
         name="album/[id]"
@@ -150,14 +168,12 @@ function RootStack() {
 }
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
-
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SQLiteProvider databaseName={DATABASE_NAME} onInit={initializeDatabase}>
         <AuthProvider>
           <BatchCaptureProvider>
-            <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+            <ThemeProvider value={AppNavigationTheme}>
               <AnimatedSplashOverlay />
               <RootStack />
             </ThemeProvider>

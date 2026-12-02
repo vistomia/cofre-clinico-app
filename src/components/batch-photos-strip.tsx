@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { BatchPhotoReviewModal } from '@/components/batch-photo-review-modal';
 import { ThemedText } from '@/components/themed-text';
+import { AppIcon } from '@/components/ui/app-icon';
 import { Spacing } from '@/constants/theme';
 import type { CapturedBatchPhoto } from '@/context/batch-capture-context';
 import { useTheme } from '@/hooks/use-theme';
@@ -45,12 +45,7 @@ export function BatchPhotosStrip({
       >
         <View style={styles.headerRow}>
           <View style={styles.headerLeft}>
-            <SymbolView
-              name="photo.stack"
-              size={16}
-              tintColor="#0a7ea4"
-              fallback={<ThemedText style={styles.fallbackIcon}>🖼️</ThemedText>}
-            />
+            <AppIcon name="photo.stack" size={16} color="#036259" />
             <ThemedText type="smallBold" style={styles.countTitle}>
               {photos.length === 1
                 ? '1 foto pronta para salvar'
@@ -101,12 +96,7 @@ export function BatchPhotosStrip({
                 accessibilityRole="button"
                 accessibilityLabel={`Remover foto ${index + 1}`}
               >
-                <SymbolView
-                  name="xmark"
-                  size={10}
-                  tintColor="#ffffff"
-                  fallback={<ThemedText style={styles.removeFallback}>✕</ThemedText>}
-                />
+                <AppIcon name="xmark" size={11} color="#ffffff" />
               </Pressable>
             </View>
           ))}
@@ -153,7 +143,7 @@ const styles = StyleSheet.create({
   },
   reviewLink: {
     fontSize: 13,
-    color: '#0a7ea4',
+    color: '#036259',
   },
   thumbRow: {
     flexDirection: 'row',

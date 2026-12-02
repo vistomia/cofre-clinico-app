@@ -33,7 +33,7 @@ function getDevMenuHint() {
 export default function SplashScreenView() {
   return (
     <LinearGradient
-      colors={['#EAF5F4', '#F4F9F8', '#E2F0EE']}
+      colors={['#f2f7f6', '#f2f7f6', '#d3e7e7']}
       style={styles.container}
     >
       <SafeAreaView style={styles.safeArea}>
