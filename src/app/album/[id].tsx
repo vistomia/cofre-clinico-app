@@ -11,7 +11,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,6 +19,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
 import { Fab } from '@/components/ui/fab';
+import { OutlinedTextField } from '@/components/ui/outlined-text-field';
 import { Spacing } from '@/constants/theme';
 import type { Album, Photo } from '@/database';
 import { useAlbumRepository } from '@/hooks/use-albums';
@@ -90,6 +90,7 @@ export default function AlbumDetailScreen() {
 
   // Modal de edição do álbum
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
+  const [editFocusField, setEditFocusField] = useState<'name' | 'description'>('name');
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
@@ -123,7 +124,7 @@ export default function AlbumDetailScreen() {
   );
 
   const displayAlbumName = album?.name ?? name ?? `Álbum #${id ?? ''}`;
-  const displayDescription = album?.description?.trim() || 'Nenhuma descrição registrada';
+  const trimmedDescription = album?.description?.trim() ?? '';
   const isEditValid = editName.trim().length > 0;
 
   const handleOpenPhoto = useCallback(
@@ -271,12 +272,16 @@ export default function AlbumDetailScreen() {
     });
   };
 
-  const handleOpenEditModal = useCallback(() => {
-    setIsOptionsVisible(false);
-    setEditName(album?.name ?? name ?? '');
-    setEditDescription(album?.description ?? '');
-    setIsEditModalVisible(true);
-  }, [album?.description, album?.name, name]);
+  const handleOpenEditModal = useCallback(
+    (focusField: 'name' | 'description' = 'name') => {
+      setIsOptionsVisible(false);
+      setEditFocusField(focusField);
+      setEditName(album?.name ?? name ?? '');
+      setEditDescription(album?.description ?? '');
+      setIsEditModalVisible(true);
+    },
+    [album?.description, album?.name, name]
+  );
 
   const handleCloseEditModal = useCallback(() => {
     if (isSavingEdit) return;
@@ -466,36 +471,27 @@ export default function AlbumDetailScreen() {
             {patientName ? `Paciente: ${patientName} • ` : ''}
             {photos.length} {photos.length === 1 ? 'foto protegida' : 'fotos protegidas'}
           </ThemedText>
-        </ThemedView>
 
-        <View
-          style={[
-            styles.descriptionCard,
-            {
-              backgroundColor: theme.backgroundElement,
-              borderColor: `${theme.text}15`,
-            },
-          ]}
-        >
-          <View style={styles.descriptionHeader}>
-            <AppIcon name="doc.text" size={16} color={theme.textSecondary} />
-            <ThemedText
-              type="smallBold"
-              style={[styles.descriptionLabel, { color: theme.textSecondary }]}
-            >
-              Descrição do Álbum
-            </ThemedText>
-          </View>
-          <ThemedText
-            type="default"
-            style={[
-              styles.descriptionText,
-              !album?.description?.trim() && { color: theme.textSecondary, fontStyle: 'italic' },
-            ]}
+          <Pressable
+            onPress={() => handleOpenEditModal('description')}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={
+              trimmedDescription ? 'Editar descrição do álbum' : 'Adicionar descrição ao álbum'
+            }
+            style={({ pressed }) => [styles.descriptionPressable, pressed && styles.buttonPressed]}
           >
-            {displayDescription}
-          </ThemedText>
-        </View>
+            <ThemedText
+              type="small"
+              style={[
+                styles.descriptionText,
+                !trimmedDescription && [styles.descriptionPlaceholder, { color: theme.personName }],
+              ]}
+            >
+              {trimmedDescription || 'Adicionar descrição...'}
+            </ThemedText>
+          </Pressable>
+        </ThemedView>
 
         {loading ? (
           <ActivityIndicator style={styles.loader} color="#036259" />
@@ -724,7 +720,7 @@ export default function AlbumDetailScreen() {
             )}
 
             <Pressable
-              onPress={handleOpenEditModal}
+              onPress={() => handleOpenEditModal('name')}
               disabled={isDeletingAlbum}
               style={({ pressed }) => [
                 styles.optionsMenuItem,
@@ -777,57 +773,32 @@ export default function AlbumDetailScreen() {
               },
             ]}
           >
-            <ThemedText type="subtitle" style={styles.modalTitle}>
-              Editar Álbum
+            <ThemedText style={styles.modalTitle}>
+              {editFocusField === 'description' ? 'Descrição do álbum' : 'Editar álbum'}
             </ThemedText>
 
-            <View style={styles.fieldGroup}>
-              <ThemedText type="smallBold" style={styles.fieldLabel}>
-                Nome do Álbum <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
-              </ThemedText>
-              <TextInput
-                style={[
-                  styles.modalInput,
-                  {
-                    color: theme.text,
-                    backgroundColor: theme.backgroundElement,
-                    borderColor: `${theme.text}20`,
-                  },
-                ]}
-                placeholder="Ex: Pé Esquerdo"
-                placeholderTextColor={theme.textSecondary}
-                value={editName}
-                onChangeText={setEditName}
-                maxLength={80}
-                editable={!isSavingEdit}
-              />
-            </View>
+            <OutlinedTextField
+              label="Nome do álbum"
+              required
+              value={editName}
+              onChangeText={setEditName}
+              maxLength={80}
+              autoFocus={editFocusField === 'name'}
+              editable={!isSavingEdit}
+              surfaceBackgroundColor={theme.background}
+            />
 
-            <View style={styles.fieldGroup}>
-              <ThemedText type="smallBold" style={styles.fieldLabel}>
-                Descrição (opcional)
-              </ThemedText>
-              <TextInput
-                style={[
-                  styles.modalInput,
-                  styles.modalTextArea,
-                  {
-                    color: theme.text,
-                    backgroundColor: theme.backgroundElement,
-                    borderColor: `${theme.text}20`,
-                  },
-                ]}
-                placeholder="Local exato, características da lesão ou observações..."
-                placeholderTextColor={theme.textSecondary}
-                value={editDescription}
-                onChangeText={setEditDescription}
-                multiline
-                numberOfLines={4}
-                textAlignVertical="top"
-                maxLength={300}
-                editable={!isSavingEdit}
-              />
-            </View>
+            <OutlinedTextField
+              label="Descrição"
+              value={editDescription}
+              onChangeText={setEditDescription}
+              multiline
+              numberOfLines={4}
+              maxLength={300}
+              autoFocus={editFocusField === 'description'}
+              editable={!isSavingEdit}
+              surfaceBackgroundColor={theme.background}
+            />
 
             <View style={styles.modalActions}>
               <Pressable
@@ -877,31 +848,21 @@ const styles = StyleSheet.create({
   scrollView: { flex: 1 },
   contentContainer: { paddingHorizontal: Spacing.four },
 
-  header: { marginBottom: Spacing.three },
+  header: { marginBottom: Spacing.four },
   albumTitle: { marginBottom: Spacing.half },
   subtitle: { opacity: 0.8 },
 
-  descriptionCard: {
-    borderRadius: Spacing.three,
-    borderWidth: 1,
-    padding: Spacing.three,
-    gap: Spacing.one,
-    marginBottom: Spacing.four,
-  },
-  descriptionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.one,
-  },
-  descriptionIconFallback: {
-    fontSize: 14,
-  },
-  descriptionLabel: {
-    fontSize: 12,
+  descriptionPressable: {
+    marginTop: Spacing.two,
+    alignSelf: 'flex-start',
   },
   descriptionText: {
     fontSize: 14,
     lineHeight: 20,
+    opacity: 0.9,
+  },
+  descriptionPlaceholder: {
+    opacity: 0.7,
   },
 
   loader: { marginTop: Spacing.six },
@@ -1135,6 +1096,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 20,
+    fontWeight: '600',
   },
   fieldGroup: {
     gap: Spacing.one,

@@ -3,7 +3,6 @@ import { useRouter } from 'expo-router';
 
 import { BatchPhotoReviewModal } from '@/components/batch-photo-review-modal';
 import { ClinicalCamera, type CapturedPhotoMetadata } from '@/components/clinical-camera';
-import { BottomTabInset } from '@/constants/theme';
 import { useBatchCapture } from '@/context/batch-capture-context';
 
 export default function CameraScreen() {
@@ -47,7 +46,7 @@ export default function CameraScreen() {
       <ClinicalCamera
         caption="Câmera Clínica"
         onPhotoCaptured={handlePhotoCaptured}
-        bottomOffset={BottomTabInset}
+        inTabScreen
         capturedPhotos={photos}
         onRemovePhoto={handleRemovePhoto}
         onReviewPhotos={handleOpenReview}

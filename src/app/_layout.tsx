@@ -142,7 +142,7 @@ function RootStack() {
           headerShown: false,
           presentation: 'fullScreenModal',
           animation: 'slide_from_bottom',
-          contentStyle: { backgroundColor: '#000000' },
+          contentStyle: { backgroundColor: AppPalette.background },
         }}
       />
       <Stack.Screen

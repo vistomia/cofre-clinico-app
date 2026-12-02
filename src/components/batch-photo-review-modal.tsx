@@ -14,6 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/app-icon';
+import { AppPalette } from '@/constants/theme';
 import type { CapturedBatchPhoto } from '@/context/batch-capture-context';
 
 export interface BatchPhotoReviewModalProps {
@@ -114,7 +115,7 @@ export function BatchPhotoReviewModal({
           },
         ]}
       >
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
 
         {/* Cabeçalho */}
         <View style={styles.header}>
@@ -125,7 +126,7 @@ export function BatchPhotoReviewModal({
             accessibilityRole="button"
             accessibilityLabel={backLabel}
           >
-            <AppIcon name="chevron.left" size={16} color="#ffffff" />
+            <AppIcon name="chevron.left" size={16} color={AppPalette.primary} />
             <Text style={styles.headerPillText}>{backLabel}</Text>
           </Pressable>
 
@@ -140,7 +141,7 @@ export function BatchPhotoReviewModal({
             accessibilityRole="button"
             accessibilityLabel="Remover foto atual"
           >
-            <AppIcon name="trash" size={16} color="#ff6b6b" />
+            <AppIcon name="trash" size={16} color="#c92a2a" />
             <Text style={styles.removeHeaderText}>Remover</Text>
           </Pressable>
         </View>
@@ -252,7 +253,7 @@ export function BatchPhotoReviewModal({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: AppPalette.background,
     paddingHorizontal: 16,
     gap: 12,
   },
@@ -269,15 +270,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: AppPalette.secondary,
+    borderWidth: 1,
+    borderColor: AppPalette.surfaceSelected,
   },
   headerPillText: {
-    color: '#ffffff',
+    color: AppPalette.text,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   counterText: {
-    color: '#ffffff',
+    color: AppPalette.text,
     fontSize: 15,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
@@ -289,29 +292,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
-    backgroundColor: 'rgba(239, 68, 68, 0.18)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 107, 107, 0.45)',
+    backgroundColor: 'rgba(201, 42, 42, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(201, 42, 42, 0.25)',
   },
   removeHeaderText: {
-    color: '#ff6b6b',
+    color: '#c92a2a',
     fontSize: 14,
-    fontWeight: '600',
-  },
-  removeIconFallback: {
-    color: '#ff6b6b',
-    fontSize: 14,
-  },
-  iconFallback: {
-    color: '#ffffff',
-    fontSize: 16,
     fontWeight: '700',
   },
   previewStage: {
     flex: 1,
-    borderRadius: 16,
+    borderRadius: 22,
     overflow: 'hidden',
-    backgroundColor: '#0d0d0d',
+    backgroundColor: '#061a18',
+    borderWidth: 1.5,
+    borderColor: AppPalette.surfaceSelected,
   },
   previewImage: {
     width: '100%',
@@ -321,7 +317,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   helperHint: {
-    color: 'rgba(255, 255, 255, 0.65)',
+    color: AppPalette.textSecondary,
     fontSize: 12,
     textAlign: 'center',
   },
@@ -338,14 +334,14 @@ const styles = StyleSheet.create({
   thumbCard: {
     width: 64,
     height: 64,
-    borderRadius: 12,
+    borderRadius: 14,
     overflow: 'hidden',
     borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-    backgroundColor: '#1a1a1a',
+    borderColor: AppPalette.surfaceSelected,
+    backgroundColor: '#061a18',
   },
   thumbCardActive: {
-    borderColor: '#036259',
+    borderColor: AppPalette.primary,
   },
   thumbImage: {
     width: '100%',
@@ -359,7 +355,7 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: 9,
     paddingHorizontal: 4,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    backgroundColor: 'rgba(6, 26, 24, 0.78)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -375,17 +371,11 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: '#ef4444',
+    backgroundColor: '#d93838',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: '#000000',
-  },
-  thumbRemoveFallback: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '700',
-    lineHeight: 13,
+    borderWidth: 2,
+    borderColor: AppPalette.background,
   },
   actionsRow: {
     flexDirection: 'row',
@@ -394,25 +384,25 @@ const styles = StyleSheet.create({
   secondaryButton: {
     flex: 1,
     paddingVertical: 14,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.3)',
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: AppPalette.surfaceSelected,
+    backgroundColor: AppPalette.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   secondaryButtonText: {
-    color: '#ffffff',
+    color: AppPalette.text,
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   primaryButton: {
     flex: 1.3,
     flexDirection: 'row',
     gap: 8,
     paddingVertical: 14,
-    borderRadius: 14,
-    backgroundColor: '#036259',
+    borderRadius: 16,
+    backgroundColor: AppPalette.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },

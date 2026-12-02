@@ -512,12 +512,20 @@ export default function PatientDetailScreen() {
           {loading ? (
             <ActivityIndicator style={styles.loader} color={theme.primary} />
           ) : albums.length === 0 ? (
-            <View style={[styles.emptyCard, { backgroundColor: theme.secondary }]}>
+            <Pressable
+              onPress={handleOpenCreateAlbum}
+              accessibilityRole="button"
+              accessibilityLabel="Criar novo álbum"
+              style={({ pressed }) => [
+                styles.emptyCard,
+                { backgroundColor: pressed ? theme.backgroundSelected : theme.secondary },
+              ]}
+            >
               <AppIcon name="folder.badge.plus" size={26} color={theme.primary} />
               <ThemedText type="small" style={styles.emptyText}>
-                Nenhum álbum criado. Toque no + para adicionar.
+                Nenhum álbum criado. Toque aqui para criar um novo álbum.
               </ThemedText>
-            </View>
+            </Pressable>
           ) : (
             <View>
               {albums.map((album, index) => (
