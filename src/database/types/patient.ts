@@ -2,6 +2,7 @@ export interface Patient {
   id: number;
   name: string;
   medicalRecord: string;
+  phone: string | null;
   dob: string | null;
   sector: string | null;
   diagnosis: string | null;
@@ -16,6 +17,7 @@ export interface Patient {
 export interface CreatePatientInput {
   name: string;
   medicalRecord: string;
+  phone?: string | null;
   dob?: string | null;
   sector?: string | null;
   diagnosis?: string | null;
@@ -31,6 +33,7 @@ export interface PatientRow {
   id: number;
   name: string;
   medical_record: string;
+  phone?: string | null;
   dob: string | null;
   sector: string | null;
   diagnosis: string | null;

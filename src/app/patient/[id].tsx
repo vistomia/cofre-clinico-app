@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -37,6 +38,20 @@ function formatBirthDate(value: string): string {
   if (digits.length <= 2) return digits;
   if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
   return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
+function formatPhoneNumber(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 13);
+  if (digits.length === 0) return '';
+  if (digits.length <= 2) return `(${digits}`;
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 10) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  }
+  if (digits.length === 11) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  }
+  return `+${digits.slice(0, 2)} (${digits.slice(2, 4)}) ${digits.slice(4, 9)}-${digits.slice(9)}`;
 }
 
 function getSegmentedRadius(isFirst: boolean, isLast: boolean): ViewStyle {
@@ -138,6 +153,7 @@ export default function PatientDetailScreen() {
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [editName, setEditName] = useState('');
   const [editMedicalRecord, setEditMedicalRecord] = useState('');
+  const [editPhone, setEditPhone] = useState('');
   const [editDob, setEditDob] = useState('');
   const [editSector, setEditSector] = useState('');
   const [editDiagnosis, setEditDiagnosis] = useState('');
@@ -184,6 +200,14 @@ export default function PatientDetailScreen() {
     if (!patient) return [];
     const items: { key: string; icon: AppIconName; label: string; value: string }[] = [];
 
+    if (patient.phone?.trim()) {
+      items.push({
+        key: 'phone',
+        icon: 'phone',
+        label: 'Telefone',
+        value: patient.phone.trim(),
+      });
+    }
     if (patient.dob?.trim()) {
       items.push({ key: 'dob', icon: 'calendar', label: 'Nascimento', value: patient.dob.trim() });
     }
@@ -265,9 +289,35 @@ export default function PatientDetailScreen() {
     }
   };
 
+  const handleOpenWhatsApp = useCallback(async (rawPhone: string) => {
+    const digits = rawPhone.replace(/\D/g, '');
+    if (digits.length < 8) {
+      Alert.alert('Número inválido', 'Verifique o telefone cadastrado para este contato.');
+      return;
+    }
+
+    const fullNumber = digits.length <= 11 ? `55${digits}` : digits;
+    const appUrl = `whatsapp://send?phone=${fullNumber}`;
+    const webUrl = `https://wa.me/${fullNumber}`;
+
+    try {
+      await Linking.openURL(appUrl);
+    } catch {
+      try {
+        await Linking.openURL(webUrl);
+      } catch {
+        Alert.alert(
+          'WhatsApp indisponível',
+          'Não foi possível abrir o WhatsApp para este número.'
+        );
+      }
+    }
+  }, []);
+
   const handleOpenEditModal = useCallback(() => {
     setEditName(patient?.name ?? name ?? '');
     setEditMedicalRecord(patient?.medicalRecord ?? id ?? '');
+    setEditPhone(patient?.phone ?? '');
     setEditDob(patient?.dob ?? '');
     setEditSector(patient?.sector ?? '');
     setEditDiagnosis(patient?.diagnosis ?? '');
@@ -292,6 +342,7 @@ export default function PatientDetailScreen() {
       const updated = await patientRepository.update(patientId, {
         name: editName,
         medicalRecord: editMedicalRecord,
+        phone: editPhone,
         dob: editDob,
         sector: editSector,
         diagnosis: editDiagnosis,
@@ -314,6 +365,7 @@ export default function PatientDetailScreen() {
     editMedicalRecord,
     editName,
     editNotes,
+    editPhone,
     editSector,
     isEditFormValid,
     isSavingEdit,
@@ -552,15 +604,39 @@ export default function PatientDetailScreen() {
             <View style={[styles.infoCard, { backgroundColor: theme.secondary }]}>
               {filledInfoItems.map((item, idx) => (
                 <View key={item.key}>
-                  <View style={styles.infoRow}>
-                    <AppIcon name={item.icon} size={18} color={theme.primary} />
-                    <View style={styles.infoContent}>
-                      <ThemedText style={[styles.infoLabel, { color: theme.personName }]}>
-                        {item.label}
-                      </ThemedText>
-                      <ThemedText style={styles.infoValue}>{item.value}</ThemedText>
+                  {item.key === 'phone' ? (
+                    <Pressable
+                      onPress={() => handleOpenWhatsApp(item.value)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Conversar no WhatsApp com ${item.value}`}
+                      style={({ pressed }) => [styles.infoRow, pressed && styles.pressed]}
+                    >
+                      <View style={styles.infoContent}>
+                        <View style={styles.infoTitleRow}>
+                          <AppIcon name={item.icon} size={16} color={theme.primary} />
+                          <ThemedText style={[styles.infoLabel, { color: theme.personName }]}>
+                            {item.label}
+                          </ThemedText>
+                        </View>
+                        <ThemedText style={styles.infoValue}>{item.value}</ThemedText>
+                      </View>
+                      <View style={styles.infoWhatsappBadge}>
+                        <AppIcon name="whatsapp" size={18} color="#25D366" />
+                      </View>
+                    </Pressable>
+                  ) : (
+                    <View style={styles.infoRow}>
+                      <View style={styles.infoContent}>
+                        <View style={styles.infoTitleRow}>
+                          <AppIcon name={item.icon} size={16} color={theme.primary} />
+                          <ThemedText style={[styles.infoLabel, { color: theme.personName }]}>
+                            {item.label}
+                          </ThemedText>
+                        </View>
+                        <ThemedText style={styles.infoValue}>{item.value}</ThemedText>
+                      </View>
                     </View>
-                  </View>
+                  )}
                   {idx < filledInfoItems.length - 1 && (
                     <View
                       style={[styles.infoDivider, { backgroundColor: `${theme.primary}18` }]}
@@ -700,6 +776,16 @@ export default function PatientDetailScreen() {
                 value={editMedicalRecord}
                 onChangeText={setEditMedicalRecord}
                 keyboardType="numeric"
+                editable={!isSavingEdit}
+              />
+
+              <OutlinedTextField
+                label="Telefone"
+                leadingIcon="phone"
+                value={editPhone}
+                onChangeText={(text) => setEditPhone(formatPhoneNumber(text))}
+                keyboardType="phone-pad"
+                maxLength={19}
                 editable={!isSavingEdit}
               />
 
@@ -1014,6 +1100,15 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
+  infoWhatsappBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(37, 211, 102, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+  },
   sectionBlock: {
     gap: 8,
   },
@@ -1029,26 +1124,33 @@ const styles = StyleSheet.create({
   },
   infoRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 12,
     paddingVertical: 12,
   },
   infoContent: {
     flex: 1,
-    gap: 1,
+    gap: 4,
+  },
+  infoTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
   },
   infoLabel: {
     fontSize: 12,
-    fontWeight: '500',
-    opacity: 0.85,
+    fontWeight: '600',
+    lineHeight: 16,
+    opacity: 0.9,
   },
   infoValue: {
     fontSize: 15,
     lineHeight: 21,
+    paddingLeft: 23,
   },
   infoDivider: {
     height: StyleSheet.hairlineWidth,
-    marginLeft: 30,
+    marginLeft: 23,
   },
   segmentedGap: {
     marginBottom: 3,

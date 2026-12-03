@@ -138,6 +138,15 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 9,
+    name: 'add_phone_to_patients_table',
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE patients ADD COLUMN phone TEXT;
+      `);
+    },
+  },
 ];
 
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {

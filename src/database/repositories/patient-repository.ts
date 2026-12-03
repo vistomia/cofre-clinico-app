@@ -26,6 +26,7 @@ function mapRowToPatient(row: PatientRow): Patient {
     id: row.id,
     name: row.name,
     medicalRecord: row.medical_record,
+    phone: row.phone ?? null,
     dob: row.dob,
     sector: row.sector,
     diagnosis: row.diagnosis,
@@ -74,6 +75,7 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
         `INSERT INTO patients (
           name,
           medical_record,
+          phone,
           dob,
           sector,
           diagnosis,
@@ -81,10 +83,11 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
           avatar_uri,
           consent,
           is_favorite
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.name.trim(),
           input.medicalRecord.trim(),
+          normalizeOptionalText(input.phone),
           normalizeOptionalText(input.dob),
           normalizeOptionalText(input.sector),
           normalizeOptionalText(input.diagnosis),
@@ -114,6 +117,10 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
       if (input.medicalRecord !== undefined) {
         fields.push('medical_record = ?');
         values.push(input.medicalRecord.trim());
+      }
+      if (input.phone !== undefined) {
+        fields.push('phone = ?');
+        values.push(normalizeOptionalText(input.phone));
       }
       if (input.dob !== undefined) {
         fields.push('dob = ?');

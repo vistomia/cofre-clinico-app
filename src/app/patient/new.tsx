@@ -39,6 +39,20 @@ function formatBirthDate(value: string): string {
   return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
 }
 
+function formatPhoneNumber(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 13);
+  if (digits.length === 0) return '';
+  if (digits.length <= 2) return `(${digits}`;
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 10) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  }
+  if (digits.length === 11) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  }
+  return `+${digits.slice(0, 2)} (${digits.slice(2, 4)}) ${digits.slice(4, 9)}-${digits.slice(9)}`;
+}
+
 export default function NewPatientScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const theme = useTheme();
@@ -47,6 +61,7 @@ export default function NewPatientScreen() {
 
   const [name, setName] = useState('');
   const [medicalRecord, setMedicalRecord] = useState('');
+  const [phone, setPhone] = useState('');
   const [dob, setDob] = useState('');
   const [sector, setSector] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
@@ -98,6 +113,7 @@ export default function NewPatientScreen() {
       await patientRepository.create({
         name,
         medicalRecord,
+        phone,
         dob,
         sector,
         diagnosis,
@@ -252,6 +268,17 @@ export default function NewPatientScreen() {
               value={medicalRecord}
               onChangeText={setMedicalRecord}
               keyboardType="numeric"
+              returnKeyType="next"
+              editable={!isSaving}
+            />
+
+            <OutlinedTextField
+              label="Telefone"
+              leadingIcon="phone"
+              value={phone}
+              onChangeText={(text) => setPhone(formatPhoneNumber(text))}
+              keyboardType="phone-pad"
+              maxLength={19}
               returnKeyType="next"
               editable={!isSaving}
             />
