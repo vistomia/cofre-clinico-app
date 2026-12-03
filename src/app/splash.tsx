@@ -9,7 +9,7 @@ import { HintRow } from '@/components/hint-row';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { AppPalette, BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 
 function getDevMenuHint() {
   if (Platform.OS === 'web') {
@@ -33,7 +33,7 @@ function getDevMenuHint() {
 export default function SplashScreenView() {
   return (
     <LinearGradient
-      colors={['#f2f7f6', '#f2f7f6', '#d3e7e7']}
+      colors={[AppPalette.background, AppPalette.background, AppPalette.secondary]}
       style={styles.container}
     >
       <SafeAreaView style={styles.safeArea}>

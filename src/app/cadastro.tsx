@@ -14,6 +14,7 @@ import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as SecureStore from 'expo-secure-store';
 
+import { AppPalette } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 
 export default function CadastroScreen() {
@@ -69,7 +70,7 @@ export default function CadastroScreen() {
 
   return (
     <LinearGradient
-      colors={['#f2f7f6', '#f2f7f6', '#d3e7e7']}
+      colors={[AppPalette.background, AppPalette.background, AppPalette.secondary]}
       style={styles.container}
     >
       <SafeAreaView style={styles.safeArea}>

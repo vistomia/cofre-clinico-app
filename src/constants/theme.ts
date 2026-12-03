@@ -6,23 +6,34 @@ import '@/global.css';
 
 import { Platform } from 'react-native';
 
+export const GlobalColors = {
+  primary: '#044942',
+  surface: '#e6f8f7',
+  surfaceSelected: '#d6e8e6',
+  background: '#f7fbfa',
+  text: '#0d4a44',
+  textSecondary: '#2c6e67',
+} as const;
+
 export const AppPalette = {
-  primary: '#036259',
-  secondary: '#d3e7e7',
-  background: '#f2f7f6',
-  text: '#036259',
-  personName: '#25776f',
-  textSecondary: '#25776f',
-  tabBarBackground: '#d9e7e6',
-  tabBarTint: '#036259',
-  tabBarIndicator: '#c5dcd9',
-  surfaceSelected: '#c5dcd9',
+  primary: GlobalColors.primary,
+  surface: GlobalColors.surface,
+  secondary: GlobalColors.surface,
+  background: GlobalColors.background,
+  text: GlobalColors.text,
+  personName: GlobalColors.text,
+  textSecondary: GlobalColors.textSecondary,
+  tabBarBackground: GlobalColors.surface,
+  tabBarTint: GlobalColors.primary,
+  tabBarIndicator: GlobalColors.surfaceSelected,
+  surfaceSelected: GlobalColors.surfaceSelected,
 } as const;
 
 const appTheme = {
   text: AppPalette.text,
   personName: AppPalette.personName,
   primary: AppPalette.primary,
+  surface: AppPalette.surface,
   secondary: AppPalette.secondary,
   background: AppPalette.background,
   backgroundElement: AppPalette.secondary,

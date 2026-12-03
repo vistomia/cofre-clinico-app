@@ -14,6 +14,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 
+import { AppPalette } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 
 export default function LoginScreen() {
@@ -82,7 +83,7 @@ export default function LoginScreen() {
 
   return (
     <LinearGradient
-      colors={['#f2f7f6', '#f2f7f6', '#d3e7e7']}
+      colors={[AppPalette.background, AppPalette.background, AppPalette.secondary]}
       style={styles.container}
     >
       <SafeAreaView style={styles.safeArea}>
@@ -235,9 +236,9 @@ const styles = StyleSheet.create({
   },
   biometryButton: {
     width: '100%',
-    backgroundColor: '#d3e7e7',
+    backgroundColor: AppPalette.secondary,
     borderWidth: 1,
-    borderColor: '#036259',
+    borderColor: AppPalette.primary,
     paddingVertical: 12,
     borderRadius: 25,
     alignItems: 'center',

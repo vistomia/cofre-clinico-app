@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     lineHeight: 18,
-    opacity: 0.72,
+    opacity: 0.85,
     fontVariant: ['tabular-nums'],
   },
   actionButton: {

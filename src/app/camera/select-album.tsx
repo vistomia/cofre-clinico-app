@@ -407,8 +407,8 @@ export default function SelectAlbumScreen() {
                     style={({ pressed }) => [
                       styles.albumCard,
                       {
-                        borderColor: isSelected ? '#036259' : theme.secondary,
-                        backgroundColor: isSelected ? '#d3e7e7' : theme.background,
+                        borderColor: isSelected ? theme.primary : theme.secondary,
+                        backgroundColor: isSelected ? theme.secondary : theme.background,
                       },
                       pressed && !isSavingBatch && { opacity: 0.78 },
                     ]}

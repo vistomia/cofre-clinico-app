@@ -3,14 +3,14 @@ import { useRouter } from 'expo-router';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { AppPalette, BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 
 export default function WelcomeScreen() {
   const router = useRouter();
 
   return (
     <LinearGradient
-      colors={['#f2f7f6', '#f2f7f6', '#d3e7e7']}
+      colors={[AppPalette.background, AppPalette.background, AppPalette.secondary]}
       style={styles.container}
     >
       <SafeAreaView style={styles.safeArea}>
@@ -112,15 +112,15 @@ const styles = StyleSheet.create({
   },
   secondaryButton: {
     width: '100%',
-    backgroundColor: '#d3e7e7',
+    backgroundColor: AppPalette.secondary,
     borderWidth: 1,
-    borderColor: '#036259',
+    borderColor: AppPalette.primary,
     paddingVertical: 16,
     borderRadius: 30,
     alignItems: 'center',
   },
   secondaryButtonText: {
-    color: '#036259',
+    color: AppPalette.primary,
     fontWeight: '600',
     fontSize: 16,
   },
@@ -128,6 +128,6 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
   secondaryButtonPressed: {
-    backgroundColor: '#c5dcd9',
+    backgroundColor: AppPalette.surfaceSelected,
   },
 });
