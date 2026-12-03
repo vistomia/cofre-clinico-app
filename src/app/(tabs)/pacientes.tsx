@@ -155,7 +155,7 @@ export default function ContactsScreen() {
         sections={sections}
         keyExtractor={(item) => item.rowKey}
         keyboardShouldPersistTaps="handled"
-        stickySectionHeadersEnabled={false}
+        stickySectionHeadersEnabled={true}
         showsVerticalScrollIndicator={false}
         renderSectionHeader={({ section }) => (
           <View style={[styles.sectionHeader, { backgroundColor: theme.background }]}>
@@ -243,7 +243,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 22,
-    paddingTop: 14,
+    paddingTop: 10,
     paddingBottom: 8,
   },
   sectionHeaderText: {
