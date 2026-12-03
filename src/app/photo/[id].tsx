@@ -28,9 +28,15 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { PhotoAnnotationModal } from '@/components/photo-annotation-modal';
+import {
+  computeContainedImageRect,
+  PhotoAnnotationsOverlay,
+} from '@/components/photo-annotations-overlay';
 import { AppIcon } from '@/components/ui/app-icon';
-import { Spacing } from '@/constants/theme';
-import type { Photo } from '@/database';
+import { AppPalette, Spacing } from '@/constants/theme';
+import type { Photo, PhotoAnnotation } from '@/database';
+import { usePhotoAnnotationRepository } from '@/hooks/use-photo-annotations';
 import { usePhotoRepository } from '@/hooks/use-photos';
 import { eliminarFoto, obterTamanhoFoto } from '@/services/storage';
 
@@ -149,15 +155,35 @@ function formatDimensions(width: number | null, height: number | null): string {
   return `${Math.round(width)} × ${Math.round(height)} px${mpLabel}`;
 }
 
+function getNextSuggestedAnnotationName(existing: PhotoAnnotation[]): string {
+  const usedNames = new Set(existing.map((item) => item.name.trim().toLowerCase()));
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  for (let i = 0; i < alphabet.length; i += 1) {
+    const candidate = `Pinta ${alphabet[i]}`;
+    if (!usedNames.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+  }
+  return `Pinta ${existing.length + 1}`;
+}
+
 interface ZoomablePhotoSlideProps {
   photoId: number;
   uri: string;
   width: number;
   height: number;
+  imageWidth: number | null;
+  imageHeight: number | null;
+  annotations: PhotoAnnotation[];
+  showAnnotations: boolean;
+  isMarkingMode: boolean;
+  pendingPoint: { x: number; y: number } | null;
   isActive: boolean;
   onToggleChrome: () => void;
   onZoomChange: (zoomed: boolean) => void;
   onImageMeasured: (photoId: number, imgWidth: number, imgHeight: number) => void;
+  onRequestAddAnnotation: (photoId: number, x: number, y: number) => void;
+  onSelectAnnotation: (annotation: PhotoAnnotation) => void;
 }
 
 function ZoomablePhotoSlide({
@@ -165,10 +191,18 @@ function ZoomablePhotoSlide({
   uri,
   width,
   height,
+  imageWidth,
+  imageHeight,
+  annotations,
+  showAnnotations,
+  isMarkingMode,
+  pendingPoint,
   isActive,
   onToggleChrome,
   onZoomChange,
   onImageMeasured,
+  onRequestAddAnnotation,
+  onSelectAnnotation,
 }: ZoomablePhotoSlideProps) {
   const [isZoomed, setIsZoomed] = useState(false);
 
@@ -178,6 +212,11 @@ function ZoomablePhotoSlide({
   const translateY = useSharedValue(0);
   const savedTranslateX = useSharedValue(0);
   const savedTranslateY = useSharedValue(0);
+
+  const imageRect = useMemo(
+    () => computeContainedImageRect(width, height, imageWidth, imageHeight),
+    [height, imageHeight, imageWidth, width]
+  );
 
   const updateZoomState = useCallback(
     (zoomed: boolean) => {
@@ -210,7 +249,34 @@ function ZoomablePhotoSlide({
     [onImageMeasured, photoId]
   );
 
+  const rectLeft = imageRect.left;
+  const rectTop = imageRect.top;
+  const rectWidth = imageRect.width;
+  const rectHeight = imageRect.height;
+
   const gesture = useMemo(() => {
+    const mapScreenPointToNormalized = (screenX: number, screenY: number) => {
+      'worklet';
+      if (rectWidth <= 0 || rectHeight <= 0) return null;
+      const cx = width / 2;
+      const cy = height / 2;
+      const ux = cx + (screenX - cx - translateX.value) / scale.value;
+      const uy = cy + (screenY - cy - translateY.value) / scale.value;
+      const edgeTolerance = 18;
+      if (
+        ux < rectLeft - edgeTolerance ||
+        ux > rectLeft + rectWidth + edgeTolerance ||
+        uy < rectTop - edgeTolerance ||
+        uy > rectTop + rectHeight + edgeTolerance
+      ) {
+        return null;
+      }
+      return {
+        x: clampWorklet((ux - rectLeft) / rectWidth, 0.02, 0.98),
+        y: clampWorklet((uy - rectTop) / rectHeight, 0.02, 0.98),
+      };
+    };
+
     const pinch = Gesture.Pinch()
       .onBegin(() => {
         savedScale.value = scale.value;
@@ -267,7 +333,19 @@ function ZoomablePhotoSlide({
         savedTranslateY.value = translateY.value;
       });
 
+    // Pressionar e segurar diretamente em cima de uma pinta/lesão abre a janela de marcação
+    const longPress = Gesture.LongPress()
+      .minDuration(350)
+      .maxDistance(16)
+      .onStart((event) => {
+        const mapped = mapScreenPointToNormalized(event.x, event.y);
+        if (mapped) {
+          scheduleOnRN(onRequestAddAnnotation, photoId, mapped.x, mapped.y);
+        }
+      });
+
     const doubleTap = Gesture.Tap()
+      .enabled(!isMarkingMode)
       .numberOfTaps(2)
       .onEnd(() => {
         const nextScale = scale.value > 1.05 ? MIN_SCALE : DOUBLE_TAP_SCALE;
@@ -287,15 +365,36 @@ function ZoomablePhotoSlide({
 
     const singleTap = Gesture.Tap()
       .numberOfTaps(1)
-      .onEnd(() => {
+      .onEnd((event, success) => {
+        if (!success) return;
+        if (isMarkingMode) {
+          const mapped = mapScreenPointToNormalized(event.x, event.y);
+          if (mapped) {
+            scheduleOnRN(onRequestAddAnnotation, photoId, mapped.x, mapped.y);
+          }
+          return;
+        }
         scheduleOnRN(onToggleChrome);
       });
 
-    return Gesture.Simultaneous(pinch, pan, Gesture.Exclusive(doubleTap, singleTap));
+    return Gesture.Simultaneous(
+      pinch,
+      pan,
+      isMarkingMode
+        ? Gesture.Exclusive(longPress, singleTap)
+        : Gesture.Exclusive(longPress, doubleTap, singleTap)
+    );
   }, [
     height,
+    isMarkingMode,
     isZoomed,
+    onRequestAddAnnotation,
     onToggleChrome,
+    photoId,
+    rectHeight,
+    rectLeft,
+    rectTop,
+    rectWidth,
     savedScale,
     savedTranslateX,
     savedTranslateY,
@@ -325,6 +424,16 @@ function ZoomablePhotoSlide({
             transition={120}
             onLoad={handleLoad}
           />
+
+          <PhotoAnnotationsOverlay
+            annotations={annotations}
+            imageRect={imageRect}
+            visible={showAnnotations}
+            interactive
+            zoomScale={scale}
+            pendingPoint={pendingPoint}
+            onSelectAnnotation={onSelectAnnotation}
+          />
         </Animated.View>
       </View>
     </GestureDetector>
@@ -343,17 +452,33 @@ export default function PhotoViewerScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const photoRepository = usePhotoRepository();
+  const annotationRepository = usePhotoAnnotationRepository();
 
   const photoId = Number(id);
   const parsedAlbumId = albumIdParam !== undefined ? Number(albumIdParam) : NaN;
 
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [annotationsByPhoto, setAnnotationsByPhoto] = useState<Record<number, PhotoAnnotation[]>>(
+    {}
+  );
   const [initialIndex, setInitialIndex] = useState(0);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [showChrome, setShowChrome] = useState(true);
+  const [showAnnotations, setShowAnnotations] = useState(true);
+  const [isMarkingMode, setIsMarkingMode] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
+
+  // Modal de marcação pontual (nome + medição sobre a pinta/lesão)
+  const [isAnnotationModalVisible, setIsAnnotationModalVisible] = useState(false);
+  const [editingAnnotation, setEditingAnnotation] = useState<PhotoAnnotation | null>(null);
+  const [pendingAnnotationTarget, setPendingAnnotationTarget] = useState<{
+    photoId: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [isSavingAnnotation, setIsSavingAnnotation] = useState(false);
 
   // Modal de informações, descrição e tamanho da ferida
   const [isInfoVisible, setIsInfoVisible] = useState(false);
@@ -369,6 +494,7 @@ export default function PhotoViewerScreen() {
   const woundSizeInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const flatListRef = useRef<FlatList<Photo>>(null);
   const currentIndexRef = useRef(0);
+  const lastPinPressTimeRef = useRef(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -399,11 +525,15 @@ export default function PhotoViewerScreen() {
         }
 
         const albumPhotos = await photoRepository.listByAlbum(resolvedAlbumId);
+        const groupedAnnotations = await annotationRepository.listByPhotoIds(
+          albumPhotos.map((item) => item.id)
+        );
         const foundIndex = albumPhotos.findIndex((item) => item.id === photoId);
         const startIndex = foundIndex >= 0 ? foundIndex : 0;
 
         if (isMounted) {
           setPhotos(albumPhotos);
+          setAnnotationsByPhoto(groupedAnnotations);
           setInitialIndex(startIndex);
           setCurrentIndex(startIndex);
           currentIndexRef.current = startIndex;
@@ -425,9 +555,13 @@ export default function PhotoViewerScreen() {
     return () => {
       isMounted = false;
     };
-  }, [parsedAlbumId, photoId, photoRepository]);
+  }, [annotationRepository, parsedAlbumId, photoId, photoRepository]);
 
   const currentPhoto = photos[currentIndex] ?? null;
+  const currentAnnotations = useMemo(
+    () => (currentPhoto ? annotationsByPhoto[currentPhoto.id] ?? [] : []),
+    [annotationsByPhoto, currentPhoto]
+  );
   const hasPrevious = currentIndex > 0;
   const hasNext = currentIndex < photos.length - 1;
 
@@ -530,8 +664,107 @@ export default function PhotoViewerScreen() {
   );
 
   const handleToggleChrome = useCallback(() => {
+    if (Date.now() - lastPinPressTimeRef.current < 220) return;
     setShowChrome((visible) => !visible);
   }, []);
+
+  const handleRequestAddAnnotation = useCallback(
+    (targetPhotoId: number, x: number, y: number) => {
+      if (Date.now() - lastPinPressTimeRef.current < 220) return;
+      setShowAnnotations(true);
+      setEditingAnnotation(null);
+      setPendingAnnotationTarget({ photoId: targetPhotoId, x, y });
+      setIsAnnotationModalVisible(true);
+    },
+    []
+  );
+
+  const handleSelectAnnotation = useCallback((annotation: PhotoAnnotation) => {
+    lastPinPressTimeRef.current = Date.now();
+    setPendingAnnotationTarget(null);
+    setEditingAnnotation(annotation);
+    setIsAnnotationModalVisible(true);
+  }, []);
+
+  const handleCloseAnnotationModal = useCallback(() => {
+    if (isSavingAnnotation) return;
+    setIsAnnotationModalVisible(false);
+    setEditingAnnotation(null);
+    setPendingAnnotationTarget(null);
+  }, [isSavingAnnotation]);
+
+  const handleSaveAnnotation = useCallback(
+    async ({ name, measurement }: { name: string; measurement: string }) => {
+      if (isSavingAnnotation) return;
+
+      try {
+        setIsSavingAnnotation(true);
+
+        if (editingAnnotation) {
+          const updated = await annotationRepository.update(editingAnnotation.id, {
+            name,
+            measurement,
+          });
+          if (updated) {
+            setAnnotationsByPhoto((prev) => ({
+              ...prev,
+              [updated.photoId]: (prev[updated.photoId] ?? []).map((item) =>
+                item.id === updated.id ? updated : item
+              ),
+            }));
+          }
+        } else if (pendingAnnotationTarget) {
+          const created = await annotationRepository.create({
+            photoId: pendingAnnotationTarget.photoId,
+            name,
+            measurement,
+            x: pendingAnnotationTarget.x,
+            y: pendingAnnotationTarget.y,
+          });
+          setAnnotationsByPhoto((prev) => ({
+            ...prev,
+            [created.photoId]: [...(prev[created.photoId] ?? []), created],
+          }));
+        }
+
+        setIsAnnotationModalVisible(false);
+        setEditingAnnotation(null);
+        setPendingAnnotationTarget(null);
+      } catch (error) {
+        console.error('Erro ao salvar marcação na foto:', error);
+        Alert.alert('Erro', 'Não foi possível salvar a marcação nesta foto.');
+      } finally {
+        setIsSavingAnnotation(false);
+      }
+    },
+    [annotationRepository, editingAnnotation, isSavingAnnotation, pendingAnnotationTarget]
+  );
+
+  const handleDeleteAnnotation = useCallback(
+    async (annotation: PhotoAnnotation) => {
+      if (isSavingAnnotation) return;
+
+      try {
+        setIsSavingAnnotation(true);
+        await annotationRepository.delete(annotation.id);
+        setAnnotationsByPhoto((prev) => ({
+          ...prev,
+          [annotation.photoId]: (prev[annotation.photoId] ?? []).filter(
+            (item) => item.id !== annotation.id
+          ),
+        }));
+        setIsAnnotationModalVisible(false);
+        setEditingAnnotation(null);
+        setPendingAnnotationTarget(null);
+      } catch (error) {
+        console.error('Erro ao remover marcação da foto:', error);
+        Alert.alert('Erro', 'Não foi possível remover a marcação.');
+      } finally {
+        setIsSavingAnnotation(false);
+      }
+    },
+    [annotationRepository, isSavingAnnotation]
+  );
 
   const handleConfirmDeletePhoto = useCallback(async () => {
     if (!currentPhoto || isDeleting) return;
@@ -590,19 +823,50 @@ export default function PhotoViewerScreen() {
   }, [currentPhoto, handleConfirmDeletePhoto, isDeleting]);
 
   const renderItem = useCallback(
-    ({ item, index }: { item: Photo; index: number }) => (
-      <ZoomablePhotoSlide
-        photoId={item.id}
-        uri={item.uri}
-        width={width}
-        height={height}
-        isActive={index === currentIndex}
-        onToggleChrome={handleToggleChrome}
-        onZoomChange={setIsZoomed}
-        onImageMeasured={handleImageMeasured}
-      />
-    ),
-    [currentIndex, handleImageMeasured, handleToggleChrome, height, width]
+    ({ item, index }: { item: Photo; index: number }) => {
+      const measured = measuredDimensions[item.id];
+      const itemImageWidth = item.width ?? measured?.width ?? null;
+      const itemImageHeight = item.height ?? measured?.height ?? null;
+      const itemPendingPoint =
+        pendingAnnotationTarget && pendingAnnotationTarget.photoId === item.id
+          ? { x: pendingAnnotationTarget.x, y: pendingAnnotationTarget.y }
+          : null;
+
+      return (
+        <ZoomablePhotoSlide
+          photoId={item.id}
+          uri={item.uri}
+          width={width}
+          height={height}
+          imageWidth={itemImageWidth}
+          imageHeight={itemImageHeight}
+          annotations={annotationsByPhoto[item.id] ?? []}
+          showAnnotations={showAnnotations}
+          isMarkingMode={isMarkingMode}
+          pendingPoint={itemPendingPoint}
+          isActive={index === currentIndex}
+          onToggleChrome={handleToggleChrome}
+          onZoomChange={setIsZoomed}
+          onImageMeasured={handleImageMeasured}
+          onRequestAddAnnotation={handleRequestAddAnnotation}
+          onSelectAnnotation={handleSelectAnnotation}
+        />
+      );
+    },
+    [
+      annotationsByPhoto,
+      currentIndex,
+      handleImageMeasured,
+      handleRequestAddAnnotation,
+      handleSelectAnnotation,
+      handleToggleChrome,
+      height,
+      isMarkingMode,
+      measuredDimensions,
+      pendingAnnotationTarget,
+      showAnnotations,
+      width,
+    ]
   );
 
   const getItemLayout = useCallback(
@@ -632,6 +896,12 @@ export default function PhotoViewerScreen() {
     currentPhoto?.height ?? (currentPhoto ? measuredDimensions[currentPhoto.id]?.height ?? null : null);
   const displayFileSize =
     currentPhoto?.fileSize ?? (currentPhoto ? resolvedFileSizes[currentPhoto.id] ?? null : null);
+
+  const suggestedAnnotationName = useMemo(() => {
+    const targetId = pendingAnnotationTarget?.photoId ?? currentPhoto?.id;
+    const list = targetId !== undefined ? annotationsByPhoto[targetId] ?? [] : [];
+    return getNextSuggestedAnnotationName(list);
+  }, [annotationsByPhoto, currentPhoto?.id, pendingAnnotationTarget?.photoId]);
 
   return (
     <View style={styles.container}>
@@ -705,6 +975,49 @@ export default function PhotoViewerScreen() {
           {currentPhoto ? (
             <View style={styles.headerRightActions}>
               <Pressable
+                onPress={() => {
+                  setIsMarkingMode((active) => !active);
+                  setShowAnnotations(true);
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isMarkingMode
+                    ? 'Desativar modo de marcação'
+                    : 'Marcar pintas ou lesões na foto'
+                }
+                style={({ pressed }) => [
+                  styles.iconButton,
+                  isMarkingMode && styles.iconButtonActive,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <AppIcon name="mappin.and.ellipse" size={20} color="#ffffff" />
+              </Pressable>
+
+              {currentAnnotations.length > 0 && (
+                <Pressable
+                  onPress={() => setShowAnnotations((visible) => !visible)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showAnnotations ? 'Ocultar marcações na foto' : 'Mostrar marcações na foto'
+                  }
+                  style={({ pressed }) => [
+                    styles.iconButton,
+                    !showAnnotations && styles.iconButtonMuted,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <AppIcon
+                    name={showAnnotations ? 'eye' : 'eye.slash'}
+                    size={19}
+                    color="#ffffff"
+                  />
+                </Pressable>
+              )}
+
+              <Pressable
                 onPress={() => handleOpenInfoModal()}
                 hitSlop={10}
                 accessibilityRole="button"
@@ -735,11 +1048,97 @@ export default function PhotoViewerScreen() {
         </View>
       )}
 
+      {/* Banner de Modo Marcação */}
+      {isMarkingMode && currentPhoto && (
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.markingBannerContainer,
+            { top: safeAreaInsets.top + (showChrome ? 64 : Spacing.three) },
+          ]}
+        >
+          <View style={styles.markingBanner}>
+            <AppIcon name="mappin.and.ellipse" size={16} color="#ffffff" />
+            <Text style={styles.markingBannerText} numberOfLines={1}>
+              Toque sobre uma pinta para nomear e medir
+            </Text>
+            <Pressable
+              onPress={() => setIsMarkingMode(false)}
+              hitSlop={8}
+              style={({ pressed }) => [styles.markingDoneButton, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Concluir marcações"
+            >
+              <Text style={styles.markingDoneText}>Concluir</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
       {showChrome && currentPhoto && (
         <View
           pointerEvents="box-none"
           style={[styles.bottomOverlay, { paddingBottom: safeAreaInsets.bottom + Spacing.three }]}
         >
+          {/* Marcações pontuais na foto (ex: Pinta A, Pinta B) */}
+          <View style={styles.annotationsStripRow}>
+            {currentAnnotations.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.annotationsChipTrack}
+              >
+                {currentAnnotations.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => handleSelectAnnotation(item)}
+                    style={({ pressed }) => [styles.annotationSummaryChip, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Editar ${item.name}`}
+                  >
+                    <View style={styles.annotationSummaryDot} />
+                    <Text style={styles.annotationSummaryName} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    {Boolean(item.measurement.trim()) && (
+                      <Text style={styles.annotationSummaryMeasure} numberOfLines={1}>
+                        • {item.measurement}
+                      </Text>
+                    )}
+                  </Pressable>
+                ))}
+
+                <Pressable
+                  onPress={() => {
+                    setIsMarkingMode(true);
+                    setShowAnnotations(true);
+                  }}
+                  style={({ pressed }) => [styles.addPinMiniChip, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Adicionar nova marcação"
+                >
+                  <AppIcon name="plus" size={13} color="#ffffff" />
+                  <Text style={styles.addPinMiniText}>Marcar</Text>
+                </Pressable>
+              </ScrollView>
+            ) : (
+              <Pressable
+                onPress={() => {
+                  setIsMarkingMode(true);
+                  setShowAnnotations(true);
+                }}
+                style={({ pressed }) => [styles.pinHintPill, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Ativar marcação de pintas na foto"
+              >
+                <AppIcon name="mappin.and.ellipse" size={14} color={AppPalette.secondary} />
+                <Text style={styles.pinHintText}>
+                  Pressione sobre uma pinta na foto ou toque aqui para marcar
+                </Text>
+              </Pressable>
+            )}
+          </View>
+
           {/* Medição em cima e descrição completa embaixo */}
           <View style={styles.clinicalOverlayContainer}>
             <Pressable
@@ -879,6 +1278,44 @@ export default function PhotoViewerScreen() {
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.infoScrollContent}
             >
+              {/* Marcações Pontuais na Foto */}
+              {currentAnnotations.length > 0 && (
+                <View style={styles.infoSection}>
+                  <Text style={styles.infoSectionTitle}>
+                    Marcações na Foto ({currentAnnotations.length})
+                  </Text>
+                  <View style={styles.infoCard}>
+                    {currentAnnotations.map((item, idx) => (
+                      <View key={item.id}>
+                        {idx > 0 && <View style={styles.infoRowDivider} />}
+                        <Pressable
+                          onPress={() => {
+                            setIsInfoVisible(false);
+                            handleSelectAnnotation(item);
+                          }}
+                          style={({ pressed }) => [styles.infoRow, pressed && styles.pressed]}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Editar marcação ${item.name}`}
+                        >
+                          <AppIcon name="mappin.and.ellipse" size={16} color="#25776f" />
+                          <View style={styles.infoRowContent}>
+                            <Text style={styles.infoRowLabel}>{item.name}</Text>
+                            <Text style={styles.infoRowValue}>
+                              {item.measurement.trim() || 'Sem medição registrada'}
+                            </Text>
+                          </View>
+                          <AppIcon
+                            name="pencil"
+                            size={15}
+                            color="rgba(255, 255, 255, 0.55)"
+                          />
+                        </Pressable>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              )}
+
               {/* Descrição e Tamanho da Ferida */}
               <View style={styles.infoSection}>
                 <Text style={styles.infoSectionTitle}>Registro Clínico</Text>
@@ -1003,6 +1440,16 @@ export default function PhotoViewerScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+      {/* Modal de Marcação Pontual (Nome + Medição sobre a pinta/lesão) */}
+      <PhotoAnnotationModal
+        visible={isAnnotationModalVisible}
+        annotation={editingAnnotation}
+        suggestedName={suggestedAnnotationName}
+        isSaving={isSavingAnnotation}
+        onClose={handleCloseAnnotationModal}
+        onSave={handleSaveAnnotation}
+        onDelete={handleDeleteAnnotation}
+      />
     </View>
   );
 }
@@ -1069,6 +1516,120 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  iconButtonActive: {
+    backgroundColor: AppPalette.primary,
+    borderWidth: 1,
+    borderColor: AppPalette.secondary,
+  },
+  iconButtonMuted: {
+    opacity: 0.6,
+  },
+  markingBannerContainer: {
+    position: 'absolute',
+    left: Spacing.three,
+    right: Spacing.three,
+    alignItems: 'center',
+  },
+  markingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 12,
+    paddingRight: 8,
+    paddingVertical: 8,
+    borderRadius: 18,
+    backgroundColor: 'rgba(3, 98, 89, 0.94)',
+    borderWidth: 1,
+    borderColor: 'rgba(211, 231, 231, 0.65)',
+  },
+  markingBannerText: {
+    flex: 1,
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  markingDoneButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: AppPalette.secondary,
+  },
+  markingDoneText: {
+    color: AppPalette.primary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  annotationsStripRow: {
+    width: '100%',
+  },
+  annotationsChipTrack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingRight: 4,
+  },
+  annotationSummaryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: 'rgba(3, 98, 89, 0.85)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(211, 231, 231, 0.6)',
+  },
+  annotationSummaryDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: AppPalette.secondary,
+  },
+  annotationSummaryName: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '700',
+    maxWidth: 120,
+  },
+  annotationSummaryMeasure: {
+    color: AppPalette.secondary,
+    fontSize: 12,
+    fontWeight: '600',
+    maxWidth: 96,
+  },
+  addPinMiniChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+  },
+  addPinMiniText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  pinHintPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: 'rgba(3, 98, 89, 0.48)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(211, 231, 231, 0.42)',
+  },
+  pinHintText: {
+    flex: 1,
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '600',
   },
   iconButtonPlaceholder: {
     width: 40,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image } from 'expo-image';
+import { Image, type ImageLoadEventData } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -20,9 +20,14 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import {
+  computeContainedImageRect,
+  PhotoAnnotationsOverlay,
+} from '@/components/photo-annotations-overlay';
 import { AppIcon } from '@/components/ui/app-icon';
 import { Spacing } from '@/constants/theme';
-import type { Photo } from '@/database';
+import type { Photo, PhotoAnnotation } from '@/database';
+import { usePhotoAnnotationRepository } from '@/hooks/use-photo-annotations';
 import { usePhotoRepository } from '@/hooks/use-photos';
 
 type ActiveSide = 'left' | 'right' | 'both';
@@ -85,12 +90,20 @@ export default function PhotoCompareScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const photoRepository = usePhotoRepository();
+  const annotationRepository = usePhotoAnnotationRepository();
 
   const parsedLeftId = Number(leftId);
   const parsedRightId = Number(rightId);
 
   const [leftPhoto, setLeftPhoto] = useState<Photo | null>(null);
   const [rightPhoto, setRightPhoto] = useState<Photo | null>(null);
+  const [annotationsByPhoto, setAnnotationsByPhoto] = useState<Record<number, PhotoAnnotation[]>>(
+    {}
+  );
+  const [measuredDimensions, setMeasuredDimensions] = useState<
+    Record<number, { width: number; height: number }>
+  >({});
+  const [showAnnotations, setShowAnnotations] = useState(true);
   const [loading, setLoading] = useState(true);
   const [activeSide, setActiveSide] = useState<ActiveSide>('left');
   const [leftZoomLabel, setLeftZoomLabel] = useState(1);
@@ -143,14 +156,16 @@ export default function PhotoCompareScreen() {
 
       try {
         setLoading(true);
-        const [first, second] = await Promise.all([
+        const [first, second, groupedAnnotations] = await Promise.all([
           photoRepository.findById(parsedLeftId),
           photoRepository.findById(parsedRightId),
+          annotationRepository.listByPhotoIds([parsedLeftId, parsedRightId]),
         ]);
 
         if (isMounted) {
           setLeftPhoto(first);
           setRightPhoto(second);
+          setAnnotationsByPhoto(groupedAnnotations);
         }
       } catch (error) {
         console.error('Erro ao carregar fotos para comparação:', error);
@@ -169,7 +184,7 @@ export default function PhotoCompareScreen() {
     return () => {
       isMounted = false;
     };
-  }, [parsedLeftId, parsedRightId, photoRepository]);
+  }, [annotationRepository, parsedLeftId, parsedRightId, photoRepository]);
 
   const handleResetAll = useCallback(() => {
     dividerX.value = withTiming(width / 2, { duration: 200 });
@@ -495,6 +510,44 @@ export default function PhotoCompareScreen() {
     transform: [{ translateX: dividerX.value - HANDLE_HIT_WIDTH / 2 }],
   }));
 
+  const handleImageLoad = useCallback((targetPhotoId: number, event: ImageLoadEventData) => {
+    const sourceWidth = event.source?.width;
+    const sourceHeight = event.source?.height;
+    if (sourceWidth > 0 && sourceHeight > 0) {
+      setMeasuredDimensions((prev) => {
+        const existing = prev[targetPhotoId];
+        if (existing && existing.width === sourceWidth && existing.height === sourceHeight) {
+          return prev;
+        }
+        return { ...prev, [targetPhotoId]: { width: sourceWidth, height: sourceHeight } };
+      });
+    }
+  }, []);
+
+  const leftAnnotations = leftPhoto ? annotationsByPhoto[leftPhoto.id] ?? [] : [];
+  const rightAnnotations = rightPhoto ? annotationsByPhoto[rightPhoto.id] ?? [] : [];
+  const hasAnyAnnotations = leftAnnotations.length > 0 || rightAnnotations.length > 0;
+
+  const leftImageRect = useMemo(() => {
+    const measured = leftPhoto ? measuredDimensions[leftPhoto.id] : undefined;
+    return computeContainedImageRect(
+      width,
+      height,
+      leftPhoto?.width ?? measured?.width,
+      leftPhoto?.height ?? measured?.height
+    );
+  }, [height, leftPhoto, measuredDimensions, width]);
+
+  const rightImageRect = useMemo(() => {
+    const measured = rightPhoto ? measuredDimensions[rightPhoto.id] : undefined;
+    return computeContainedImageRect(
+      width,
+      height,
+      rightPhoto?.width ?? measured?.width,
+      rightPhoto?.height ?? measured?.height
+    );
+  }, [height, measuredDimensions, rightPhoto, width]);
+
   const isLeftActive = activeSide === 'left' || activeSide === 'both';
   const isRightActive = activeSide === 'right' || activeSide === 'both';
 
@@ -528,6 +581,14 @@ export default function PhotoCompareScreen() {
                     source={{ uri: rightPhoto.uri }}
                     style={StyleSheet.absoluteFill}
                     contentFit="contain"
+                    onLoad={(event) => handleImageLoad(rightPhoto.id, event)}
+                  />
+                  <PhotoAnnotationsOverlay
+                    annotations={rightAnnotations}
+                    imageRect={rightImageRect}
+                    visible={showAnnotations}
+                    interactive={false}
+                    zoomScale={rightScale}
                   />
                 </Animated.View>
               </View>
@@ -539,6 +600,14 @@ export default function PhotoCompareScreen() {
                     source={{ uri: leftPhoto.uri }}
                     style={StyleSheet.absoluteFill}
                     contentFit="contain"
+                    onLoad={(event) => handleImageLoad(leftPhoto.id, event)}
+                  />
+                  <PhotoAnnotationsOverlay
+                    annotations={leftAnnotations}
+                    imageRect={leftImageRect}
+                    visible={showAnnotations}
+                    interactive={false}
+                    zoomScale={leftScale}
                   />
                 </Animated.View>
               </Animated.View>
@@ -628,6 +697,24 @@ export default function PhotoCompareScreen() {
         <View style={styles.headerActions}>
           {leftPhoto && rightPhoto && (
             <>
+              {hasAnyAnnotations && (
+                <Pressable
+                  onPress={() => setShowAnnotations((visible) => !visible)}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showAnnotations ? 'Ocultar marcações' : 'Mostrar marcações'
+                  }
+                  style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+                >
+                  <AppIcon
+                    name={showAnnotations ? 'eye' : 'eye.slash'}
+                    size={18}
+                    color="#ffffff"
+                  />
+                </Pressable>
+              )}
+
               <Pressable
                 onPress={handleSwapPhotos}
                 hitSlop={10}

@@ -9,6 +9,10 @@ export {
   type PatientRepository,
 } from './repositories/patient-repository';
 export {
+  createPhotoAnnotationRepository,
+  type PhotoAnnotationRepository,
+} from './repositories/photo-annotation-repository';
+export {
   createPhotoRepository,
   type PhotoRepository,
 } from './repositories/photo-repository';
@@ -19,3 +23,8 @@ export type {
   UpdatePatientInput,
 } from './types/patient';
 export type { Photo } from './types/photo';
+export type {
+  CreatePhotoAnnotationInput,
+  PhotoAnnotation,
+  UpdatePhotoAnnotationInput,
+} from './types/photo-annotation';
