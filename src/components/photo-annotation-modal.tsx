@@ -6,6 +6,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -15,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppPalette, Spacing } from '@/constants/theme';
-import type { PhotoAnnotation } from '@/database';
+import type { Album, PhotoAnnotation } from '@/database';
 
 const QUICK_MEASUREMENT_TOKENS = ['mm', 'cm', '×'] as const;
 
@@ -25,9 +26,17 @@ export interface PhotoAnnotationModalProps {
   annotation: PhotoAnnotation | null;
   /** Nome sugerido automaticamente ao criar (ex: "Pinta A", "Pinta B"). */
   suggestedName?: string;
+  /** Outros álbuns do mesmo paciente disponíveis para vincular. */
+  availableAlbums?: Album[];
   isSaving?: boolean;
   onClose: () => void;
-  onSave: (values: { name: string; measurement: string }) => Promise<void> | void;
+  onSave: (values: {
+    name: string;
+    measurement: string;
+    linkedAlbumId: number | null;
+  }) => Promise<void> | void;
+  onCreateAlbum?: (name: string) => Promise<Album | null>;
+  onOpenLinkedAlbum?: (albumId: number) => void;
   onDelete?: (annotation: PhotoAnnotation) => Promise<void> | void;
 }
 
@@ -35,14 +44,21 @@ export function PhotoAnnotationModal({
   visible,
   annotation,
   suggestedName = 'Pinta A',
+  availableAlbums = [],
   isSaving = false,
   onClose,
   onSave,
+  onCreateAlbum,
+  onOpenLinkedAlbum,
   onDelete,
 }: PhotoAnnotationModalProps) {
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
   const [measurement, setMeasurement] = useState('');
+  const [linkedAlbumId, setLinkedAlbumId] = useState<number | null>(null);
+  const [isCreatingAlbum, setIsCreatingAlbum] = useState(false);
+  const [showNewAlbumInput, setShowNewAlbumInput] = useState(false);
+  const [newAlbumName, setNewAlbumName] = useState('');
 
   const nameInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const measurementInputRef = useRef<ComponentRef<typeof TextInput>>(null);
@@ -51,17 +67,21 @@ export function PhotoAnnotationModal({
 
   useEffect(() => {
     if (!visible) return;
+    setShowNewAlbumInput(false);
+    setNewAlbumName('');
     if (annotation) {
       setName(annotation.name);
       setMeasurement(annotation.measurement);
+      setLinkedAlbumId(annotation.linkedAlbumId ?? null);
     } else {
       setName(suggestedName);
       setMeasurement('');
+      setLinkedAlbumId(null);
     }
   }, [annotation, suggestedName, visible]);
 
   const trimmedName = name.trim();
-  const canSave = trimmedName.length > 0 && !isSaving;
+  const canSave = trimmedName.length > 0 && !isSaving && !isCreatingAlbum;
 
   const handleAppendToken = (token: string) => {
     setMeasurement((current) => {
@@ -82,7 +102,25 @@ export function PhotoAnnotationModal({
     void onSave({
       name: trimmedName,
       measurement: measurement.trim(),
+      linkedAlbumId,
     });
+  };
+
+  const handleCreateNewAlbum = async () => {
+    const trimmed = newAlbumName.trim();
+    if (!trimmed || !onCreateAlbum || isCreatingAlbum) return;
+
+    try {
+      setIsCreatingAlbum(true);
+      const created = await onCreateAlbum(trimmed);
+      if (created) {
+        setLinkedAlbumId(created.id);
+        setShowNewAlbumInput(false);
+        setNewAlbumName('');
+      }
+    } finally {
+      setIsCreatingAlbum(false);
+    }
   };
 
   const handleRequestDelete = () => {
@@ -200,6 +238,144 @@ export function PhotoAnnotationModal({
                 </Pressable>
               ))}
             </View>
+          </View>
+
+          {/* Vínculo opcional com outro álbum */}
+          <View style={styles.fieldGroup}>
+            <View style={styles.albumSectionHeader}>
+              <Text style={styles.label}>Vincular a um álbum</Text>
+              {isEditing && linkedAlbumId !== null && onOpenLinkedAlbum && (
+                <Pressable
+                  onPress={() => onOpenLinkedAlbum(linkedAlbumId)}
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.openAlbumLink, pressed && styles.pressed]}
+                >
+                  <Text style={styles.openAlbumLinkText}>Abrir álbum</Text>
+                  <AppIcon name="chevron.right" size={12} color={AppPalette.primary} />
+                </Pressable>
+              )}
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.albumChipsRow}
+            >
+              <Pressable
+                onPress={() => {
+                  setLinkedAlbumId(null);
+                  setShowNewAlbumInput(false);
+                }}
+                disabled={isSaving || isCreatingAlbum}
+                style={({ pressed }) => [
+                  styles.albumChip,
+                  linkedAlbumId === null && !showNewAlbumInput && styles.albumChipActive,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.albumChipText,
+                    linkedAlbumId === null && !showNewAlbumInput && styles.albumChipTextActive,
+                  ]}
+                >
+                  Nenhum
+                </Text>
+              </Pressable>
+
+              {availableAlbums.map((album) => {
+                const isSelected = linkedAlbumId === album.id;
+                return (
+                  <Pressable
+                    key={album.id}
+                    onPress={() => {
+                      setLinkedAlbumId(album.id);
+                      setShowNewAlbumInput(false);
+                    }}
+                    disabled={isSaving || isCreatingAlbum}
+                    style={({ pressed }) => [
+                      styles.albumChip,
+                      isSelected && styles.albumChipActive,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <AppIcon
+                      name="folder"
+                      size={13}
+                      color={isSelected ? '#ffffff' : AppPalette.primary}
+                    />
+                    <Text
+                      style={[styles.albumChipText, isSelected && styles.albumChipTextActive]}
+                      numberOfLines={1}
+                    >
+                      {album.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+
+              {onCreateAlbum && (
+                <Pressable
+                  onPress={() => {
+                    setShowNewAlbumInput((current) => !current);
+                    if (!newAlbumName.trim() && trimmedName) {
+                      setNewAlbumName(trimmedName);
+                    }
+                  }}
+                  disabled={isSaving || isCreatingAlbum}
+                  style={({ pressed }) => [
+                    styles.albumChip,
+                    styles.newAlbumChip,
+                    showNewAlbumInput && styles.albumChipActive,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <AppIcon
+                    name="plus"
+                    size={13}
+                    color={showNewAlbumInput ? '#ffffff' : AppPalette.primary}
+                  />
+                  <Text
+                    style={[styles.albumChipText, showNewAlbumInput && styles.albumChipTextActive]}
+                  >
+                    Novo álbum
+                  </Text>
+                </Pressable>
+              )}
+            </ScrollView>
+
+            {showNewAlbumInput && onCreateAlbum && (
+              <View style={styles.newAlbumRow}>
+                <TextInput
+                  style={[styles.input, styles.newAlbumInput]}
+                  placeholder="Nome do novo álbum"
+                  placeholderTextColor="rgba(37, 119, 111, 0.55)"
+                  value={newAlbumName}
+                  onChangeText={setNewAlbumName}
+                  maxLength={80}
+                  editable={!isCreatingAlbum}
+                  autoFocus
+                  returnKeyType="done"
+                  onSubmitEditing={() => void handleCreateNewAlbum()}
+                />
+                <Pressable
+                  onPress={() => void handleCreateNewAlbum()}
+                  disabled={!newAlbumName.trim() || isCreatingAlbum}
+                  style={({ pressed }) => [
+                    styles.createAlbumBtn,
+                    (!newAlbumName.trim() || isCreatingAlbum) && styles.saveButtonDisabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  {isCreatingAlbum ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <Text style={styles.createAlbumBtnText}>Criar</Text>
+                  )}
+                </Pressable>
+              </View>
+            )}
           </View>
 
           <View style={styles.actionsRow}>
@@ -364,6 +540,79 @@ const styles = StyleSheet.create({
   quickTokenText: {
     color: AppPalette.primary,
     fontSize: 13,
+    fontWeight: '700',
+  },
+  albumSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  openAlbumLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  openAlbumLinkText: {
+    color: AppPalette.primary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  albumChipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  albumChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: AppPalette.secondary,
+    borderWidth: 1,
+    borderColor: AppPalette.surfaceSelected,
+    maxWidth: 180,
+  },
+  newAlbumChip: {
+    borderStyle: 'dashed',
+    borderColor: AppPalette.primary,
+  },
+  albumChipActive: {
+    backgroundColor: AppPalette.primary,
+    borderColor: AppPalette.primary,
+    borderStyle: 'solid',
+  },
+  albumChipText: {
+    color: AppPalette.text,
+    fontSize: 13,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  albumChipTextActive: {
+    color: '#ffffff',
+  },
+  newAlbumRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  newAlbumInput: {
+    flex: 1,
+  },
+  createAlbumBtn: {
+    height: 44,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: AppPalette.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  createAlbumBtnText: {
+    color: '#ffffff',
+    fontSize: 14,
     fontWeight: '700',
   },
   actionsRow: {

@@ -147,6 +147,16 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 10,
+    name: 'add_linked_album_id_to_photo_annotations_table',
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE photo_annotations
+        ADD COLUMN linked_album_id INTEGER REFERENCES albums(id) ON DELETE SET NULL;
+      `);
+    },
+  },
 ];
 
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {

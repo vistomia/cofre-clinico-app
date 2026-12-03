@@ -35,7 +35,8 @@ import {
 } from '@/components/photo-annotations-overlay';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppPalette, Spacing } from '@/constants/theme';
-import type { Photo, PhotoAnnotation } from '@/database';
+import type { Album, Photo, PhotoAnnotation } from '@/database';
+import { useAlbumRepository } from '@/hooks/use-albums';
 import { usePhotoAnnotationRepository } from '@/hooks/use-photo-annotations';
 import { usePhotoRepository } from '@/hooks/use-photos';
 import { eliminarFoto, obterTamanhoFoto } from '@/services/storage';
@@ -184,6 +185,7 @@ interface ZoomablePhotoSlideProps {
   onImageMeasured: (photoId: number, imgWidth: number, imgHeight: number) => void;
   onRequestAddAnnotation: (photoId: number, x: number, y: number) => void;
   onSelectAnnotation: (annotation: PhotoAnnotation) => void;
+  onLongPressAnnotation: (annotation: PhotoAnnotation) => void;
 }
 
 function ZoomablePhotoSlide({
@@ -203,6 +205,7 @@ function ZoomablePhotoSlide({
   onImageMeasured,
   onRequestAddAnnotation,
   onSelectAnnotation,
+  onLongPressAnnotation,
 }: ZoomablePhotoSlideProps) {
   const [isZoomed, setIsZoomed] = useState(false);
 
@@ -433,6 +436,7 @@ function ZoomablePhotoSlide({
             zoomScale={scale}
             pendingPoint={pendingPoint}
             onSelectAnnotation={onSelectAnnotation}
+            onLongPressAnnotation={onLongPressAnnotation}
           />
         </Animated.View>
       </View>
@@ -452,12 +456,18 @@ export default function PhotoViewerScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const photoRepository = usePhotoRepository();
+  const albumRepository = useAlbumRepository();
   const annotationRepository = usePhotoAnnotationRepository();
 
   const photoId = Number(id);
   const parsedAlbumId = albumIdParam !== undefined ? Number(albumIdParam) : NaN;
 
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [currentAlbumId, setCurrentAlbumId] = useState<number | null>(
+    Number.isFinite(parsedAlbumId) ? parsedAlbumId : null
+  );
+  const [patientId, setPatientId] = useState<number | null>(null);
+  const [patientAlbums, setPatientAlbums] = useState<Album[]>([]);
   const [annotationsByPhoto, setAnnotationsByPhoto] = useState<Record<number, PhotoAnnotation[]>>(
     {}
   );
@@ -524,15 +534,22 @@ export default function PhotoViewerScreen() {
           return;
         }
 
-        const albumPhotos = await photoRepository.listByAlbum(resolvedAlbumId);
-        const groupedAnnotations = await annotationRepository.listByPhotoIds(
-          albumPhotos.map((item) => item.id)
-        );
+        const [albumPhotos, currentAlbum] = await Promise.all([
+          photoRepository.listByAlbum(resolvedAlbumId),
+          albumRepository.findById(resolvedAlbumId),
+        ]);
+        const [groupedAnnotations, siblings] = await Promise.all([
+          annotationRepository.listByPhotoIds(albumPhotos.map((item) => item.id)),
+          currentAlbum ? albumRepository.listByPatient(currentAlbum.patientId) : Promise.resolve([]),
+        ]);
         const foundIndex = albumPhotos.findIndex((item) => item.id === photoId);
         const startIndex = foundIndex >= 0 ? foundIndex : 0;
 
         if (isMounted) {
           setPhotos(albumPhotos);
+          setCurrentAlbumId(resolvedAlbumId);
+          setPatientId(currentAlbum?.patientId ?? null);
+          setPatientAlbums(siblings);
           setAnnotationsByPhoto(groupedAnnotations);
           setInitialIndex(startIndex);
           setCurrentIndex(startIndex);
@@ -555,7 +572,7 @@ export default function PhotoViewerScreen() {
     return () => {
       isMounted = false;
     };
-  }, [annotationRepository, parsedAlbumId, photoId, photoRepository]);
+  }, [albumRepository, annotationRepository, parsedAlbumId, photoId, photoRepository]);
 
   const currentPhoto = photos[currentIndex] ?? null;
   const currentAnnotations = useMemo(
@@ -679,12 +696,76 @@ export default function PhotoViewerScreen() {
     []
   );
 
-  const handleSelectAnnotation = useCallback((annotation: PhotoAnnotation) => {
+  const availableLinkAlbums = useMemo(
+    () => patientAlbums.filter((item) => item.id !== currentAlbumId),
+    [currentAlbumId, patientAlbums]
+  );
+
+  const handleEditAnnotation = useCallback((annotation: PhotoAnnotation) => {
     lastPinPressTimeRef.current = Date.now();
     setPendingAnnotationTarget(null);
     setEditingAnnotation(annotation);
     setIsAnnotationModalVisible(true);
   }, []);
+
+  const handleOpenLinkedAlbum = useCallback(
+    async (targetAlbumId: number) => {
+      try {
+        const cached = patientAlbums.find((item) => item.id === targetAlbumId);
+        const targetAlbum = cached ?? (await albumRepository.findById(targetAlbumId));
+        if (!targetAlbum) {
+          Alert.alert('Álbum não encontrado', 'O álbum vinculado a esta marcação foi removido.');
+          return;
+        }
+
+        setIsAnnotationModalVisible(false);
+        router.push({
+          pathname: '/album/[id]',
+          params: {
+            id: String(targetAlbum.id),
+            name: targetAlbum.name,
+            ...(patientName ? { patientName } : {}),
+          },
+        });
+      } catch (error) {
+        console.error('Erro ao abrir álbum vinculado:', error);
+        Alert.alert('Erro', 'Não foi possível abrir o álbum vinculado.');
+      }
+    },
+    [albumRepository, patientAlbums, patientName, router]
+  );
+
+  const handleCreateLinkedAlbum = useCallback(
+    async (newAlbumTitle: string): Promise<Album | null> => {
+      if (patientId === null) {
+        Alert.alert('Erro', 'Não foi possível identificar o paciente deste álbum.');
+        return null;
+      }
+
+      try {
+        const created = await albumRepository.create(patientId, newAlbumTitle);
+        setPatientAlbums((prev) => [created, ...prev]);
+        return created;
+      } catch (error) {
+        console.error('Erro ao criar álbum vinculado:', error);
+        Alert.alert('Erro', 'Não foi possível criar o novo álbum.');
+        return null;
+      }
+    },
+    [albumRepository, patientId]
+  );
+
+  const handleSelectAnnotation = useCallback(
+    (annotation: PhotoAnnotation) => {
+      lastPinPressTimeRef.current = Date.now();
+      if (annotation.linkedAlbumId !== null && !isMarkingMode) {
+        void handleOpenLinkedAlbum(annotation.linkedAlbumId);
+        return;
+      }
+      handleEditAnnotation(annotation);
+    },
+    [handleEditAnnotation, handleOpenLinkedAlbum, isMarkingMode]
+  );
 
   const handleCloseAnnotationModal = useCallback(() => {
     if (isSavingAnnotation) return;
@@ -694,7 +775,15 @@ export default function PhotoViewerScreen() {
   }, [isSavingAnnotation]);
 
   const handleSaveAnnotation = useCallback(
-    async ({ name, measurement }: { name: string; measurement: string }) => {
+    async ({
+      name,
+      measurement,
+      linkedAlbumId,
+    }: {
+      name: string;
+      measurement: string;
+      linkedAlbumId: number | null;
+    }) => {
       if (isSavingAnnotation) return;
 
       try {
@@ -704,6 +793,7 @@ export default function PhotoViewerScreen() {
           const updated = await annotationRepository.update(editingAnnotation.id, {
             name,
             measurement,
+            linkedAlbumId,
           });
           if (updated) {
             setAnnotationsByPhoto((prev) => ({
@@ -720,6 +810,7 @@ export default function PhotoViewerScreen() {
             measurement,
             x: pendingAnnotationTarget.x,
             y: pendingAnnotationTarget.y,
+            linkedAlbumId,
           });
           setAnnotationsByPhoto((prev) => ({
             ...prev,
@@ -850,12 +941,14 @@ export default function PhotoViewerScreen() {
           onImageMeasured={handleImageMeasured}
           onRequestAddAnnotation={handleRequestAddAnnotation}
           onSelectAnnotation={handleSelectAnnotation}
+          onLongPressAnnotation={handleEditAnnotation}
         />
       );
     },
     [
       annotationsByPhoto,
       currentIndex,
+      handleEditAnnotation,
       handleImageMeasured,
       handleRequestAddAnnotation,
       handleSelectAnnotation,
@@ -1291,7 +1384,7 @@ export default function PhotoViewerScreen() {
                         <Pressable
                           onPress={() => {
                             setIsInfoVisible(false);
-                            handleSelectAnnotation(item);
+                            handleEditAnnotation(item);
                           }}
                           style={({ pressed }) => [styles.infoRow, pressed && styles.pressed]}
                           accessibilityRole="button"
@@ -1301,7 +1394,17 @@ export default function PhotoViewerScreen() {
                           <View style={styles.infoRowContent}>
                             <Text style={styles.infoRowLabel}>{item.name}</Text>
                             <Text style={styles.infoRowValue}>
-                              {item.measurement.trim() || 'Sem medição registrada'}
+                              {[
+                                item.measurement.trim() || null,
+                                item.linkedAlbumId !== null
+                                  ? `Álbum: ${
+                                      patientAlbums.find((a) => a.id === item.linkedAlbumId)
+                                        ?.name ?? 'Vinculado'
+                                    }`
+                                  : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' • ') || 'Sem medição registrada'}
                             </Text>
                           </View>
                           <AppIcon
@@ -1440,14 +1543,17 @@ export default function PhotoViewerScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-      {/* Modal de Marcação Pontual (Nome + Medição sobre a pinta/lesão) */}
+      {/* Modal de Marcação Pontual (Nome + Medição + Álbum vinculado sobre a pinta/lesão) */}
       <PhotoAnnotationModal
         visible={isAnnotationModalVisible}
         annotation={editingAnnotation}
         suggestedName={suggestedAnnotationName}
+        availableAlbums={availableLinkAlbums}
         isSaving={isSavingAnnotation}
         onClose={handleCloseAnnotationModal}
         onSave={handleSaveAnnotation}
+        onCreateAlbum={patientId !== null ? handleCreateLinkedAlbum : undefined}
+        onOpenLinkedAlbum={(targetAlbumId) => void handleOpenLinkedAlbum(targetAlbumId)}
         onDelete={handleDeleteAnnotation}
       />
     </View>

@@ -7,6 +7,8 @@ export interface PhotoAnnotation {
   x: number;
   /** Coordenada vertical normalizada [0..1] relativa à área real da imagem. */
   y: number;
+  /** Álbum vinculado opcional aberto ao tocar na marcação. */
+  linkedAlbumId: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -18,6 +20,7 @@ export interface PhotoAnnotationRow {
   measurement: string;
   x: number;
   y: number;
+  linked_album_id?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -28,6 +31,7 @@ export interface CreatePhotoAnnotationInput {
   measurement: string;
   x: number;
   y: number;
+  linkedAlbumId?: number | null;
 }
 
 export interface UpdatePhotoAnnotationInput {
@@ -35,4 +39,5 @@ export interface UpdatePhotoAnnotationInput {
   measurement: string;
   x?: number;
   y?: number;
+  linkedAlbumId?: number | null;
 }

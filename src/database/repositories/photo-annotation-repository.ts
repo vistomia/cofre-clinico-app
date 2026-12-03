@@ -16,7 +16,8 @@ export interface PhotoAnnotationRepository {
   delete(id: number): Promise<void>;
 }
 
-const SELECT_COLUMNS = 'id, photo_id, name, measurement, x, y, created_at, updated_at';
+const SELECT_COLUMNS =
+  'id, photo_id, name, measurement, x, y, linked_album_id, created_at, updated_at';
 
 function clampNormalized(value: number): number {
   if (!Number.isFinite(value)) return 0.5;
@@ -31,6 +32,7 @@ function mapRowToAnnotation(row: PhotoAnnotationRow): PhotoAnnotation {
     measurement: row.measurement,
     x: row.x,
     y: row.y,
+    linkedAlbumId: row.linked_album_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -90,14 +92,15 @@ export function createPhotoAnnotationRepository(db: SQLiteDatabase): PhotoAnnota
       }
 
       const result = await db.runAsync(
-        `INSERT INTO photo_annotations (photo_id, name, measurement, x, y)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO photo_annotations (photo_id, name, measurement, x, y, linked_album_id)
+         VALUES (?, ?, ?, ?, ?, ?)`,
         [
           input.photoId,
           normalizedName,
           normalizedMeasurement,
           clampNormalized(input.x),
           clampNormalized(input.y),
+          input.linkedAlbumId ?? null,
         ]
       );
 
@@ -116,18 +119,44 @@ export function createPhotoAnnotationRepository(db: SQLiteDatabase): PhotoAnnota
         throw new Error('O nome da marcação é obrigatório.');
       }
 
+      const linkedAlbumId =
+        input.linkedAlbumId !== undefined ? input.linkedAlbumId : undefined;
+
       if (input.x !== undefined && input.y !== undefined) {
+        if (linkedAlbumId !== undefined) {
+          await db.runAsync(
+            `UPDATE photo_annotations
+             SET name = ?, measurement = ?, x = ?, y = ?, linked_album_id = ?, updated_at = datetime('now')
+             WHERE id = ?`,
+            [
+              normalizedName,
+              normalizedMeasurement,
+              clampNormalized(input.x),
+              clampNormalized(input.y),
+              linkedAlbumId,
+              id,
+            ]
+          );
+        } else {
+          await db.runAsync(
+            `UPDATE photo_annotations
+             SET name = ?, measurement = ?, x = ?, y = ?, updated_at = datetime('now')
+             WHERE id = ?`,
+            [
+              normalizedName,
+              normalizedMeasurement,
+              clampNormalized(input.x),
+              clampNormalized(input.y),
+              id,
+            ]
+          );
+        }
+      } else if (linkedAlbumId !== undefined) {
         await db.runAsync(
           `UPDATE photo_annotations
-           SET name = ?, measurement = ?, x = ?, y = ?, updated_at = datetime('now')
+           SET name = ?, measurement = ?, linked_album_id = ?, updated_at = datetime('now')
            WHERE id = ?`,
-          [
-            normalizedName,
-            normalizedMeasurement,
-            clampNormalized(input.x),
-            clampNormalized(input.y),
-            id,
-          ]
+          [normalizedName, normalizedMeasurement, linkedAlbumId, id]
         );
       } else {
         await db.runAsync(

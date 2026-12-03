@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 
+import { AppIcon } from '@/components/ui/app-icon';
 import { AppPalette } from '@/constants/theme';
 import type { PhotoAnnotation } from '@/database';
 
@@ -62,6 +63,7 @@ interface PinMarkerItemProps {
   zoomScale?: SharedValue<number>;
   interactive: boolean;
   onPress?: (annotation: PhotoAnnotation) => void;
+  onLongPress?: (annotation: PhotoAnnotation) => void;
 }
 
 function PinMarkerItem({
@@ -70,6 +72,7 @@ function PinMarkerItem({
   zoomScale,
   interactive,
   onPress,
+  onLongPress,
 }: PinMarkerItemProps) {
   const left = annotation.x * imageRect.width;
   const top = annotation.y * imageRect.height;
@@ -95,6 +98,24 @@ function PinMarkerItem({
   const verticalPositionStyle = placeBelow ? styles.calloutBelow : styles.calloutAbove;
 
   const hasMeasurement = annotation.measurement.trim().length > 0;
+  const hasLinkedAlbum = annotation.linkedAlbumId !== null;
+
+  const calloutBody = (
+    <>
+      <View style={styles.calloutTitleRow}>
+        {hasLinkedAlbum && <AppIcon name="folder" size={10} color={AppPalette.secondary} />}
+        <Text style={styles.calloutName} numberOfLines={1}>
+          {annotation.name}
+        </Text>
+        {hasLinkedAlbum && <AppIcon name="chevron.right" size={10} color={AppPalette.secondary} />}
+      </View>
+      {hasMeasurement && (
+        <Text style={styles.calloutMeasurement} numberOfLines={1}>
+          {annotation.measurement}
+        </Text>
+      )}
+    </>
+  );
 
   return (
     <Animated.View
@@ -120,31 +141,21 @@ function PinMarkerItem({
         {interactive && onPress ? (
           <Pressable
             onPress={() => onPress(annotation)}
+            onLongPress={onLongPress ? () => onLongPress(annotation) : undefined}
+            delayLongPress={320}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel={`Editar marcação ${annotation.name}${hasMeasurement ? `, ${annotation.measurement}` : ''}`}
+            accessibilityLabel={
+              hasLinkedAlbum
+                ? `Abrir álbum vinculado à marcação ${annotation.name}`
+                : `Editar marcação ${annotation.name}${hasMeasurement ? `, ${annotation.measurement}` : ''}`
+            }
             style={({ pressed }) => [styles.calloutPill, pressed && styles.calloutPillPressed]}
           >
-            <Text style={styles.calloutName} numberOfLines={1}>
-              {annotation.name}
-            </Text>
-            {hasMeasurement && (
-              <Text style={styles.calloutMeasurement} numberOfLines={1}>
-                {annotation.measurement}
-              </Text>
-            )}
+            {calloutBody}
           </Pressable>
         ) : (
-          <View style={styles.calloutPill}>
-            <Text style={styles.calloutName} numberOfLines={1}>
-              {annotation.name}
-            </Text>
-            {hasMeasurement && (
-              <Text style={styles.calloutMeasurement} numberOfLines={1}>
-                {annotation.measurement}
-              </Text>
-            )}
-          </View>
+          <View style={styles.calloutPill}>{calloutBody}</View>
         )}
       </View>
     </Animated.View>
@@ -189,6 +200,7 @@ export interface PhotoAnnotationsOverlayProps {
   zoomScale?: SharedValue<number>;
   pendingPoint?: { x: number; y: number } | null;
   onSelectAnnotation?: (annotation: PhotoAnnotation) => void;
+  onLongPressAnnotation?: (annotation: PhotoAnnotation) => void;
 }
 
 export function PhotoAnnotationsOverlay({
@@ -199,6 +211,7 @@ export function PhotoAnnotationsOverlay({
   zoomScale,
   pendingPoint = null,
   onSelectAnnotation,
+  onLongPressAnnotation,
 }: PhotoAnnotationsOverlayProps) {
   if (!visible && !pendingPoint) return null;
   if (imageRect.width <= 0 || imageRect.height <= 0) return null;
@@ -225,6 +238,7 @@ export function PhotoAnnotationsOverlay({
             zoomScale={zoomScale}
             interactive={interactive}
             onPress={onSelectAnnotation}
+            onLongPress={onLongPressAnnotation}
           />
         ))}
 
@@ -322,11 +336,17 @@ const styles = StyleSheet.create({
     opacity: 0.8,
     transform: [{ scale: 0.96 }],
   },
+  calloutTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   calloutName: {
     color: '#ffffff',
     fontSize: 11,
     fontWeight: '700',
     lineHeight: 14,
+    flexShrink: 1,
   },
   calloutMeasurement: {
     color: AppPalette.secondary,
