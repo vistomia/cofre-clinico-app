@@ -468,18 +468,21 @@ export default function AlbumDetailScreen() {
             {displayAlbumName}
           </ThemedText>
           <ThemedText type="small" style={[styles.subtitle, { color: theme.personName }]}>
-            {patientName ? `Paciente: ${patientName} • ` : ''}
-            {photos.length} {photos.length === 1 ? 'foto protegida' : 'fotos protegidas'}
+            {patientName ? `${patientName} • ` : ''}
+            {photos.length} {photos.length === 1 ? 'foto' : 'fotos'}
           </ThemedText>
 
           <Pressable
             onPress={() => handleOpenEditModal('description')}
-            hitSlop={6}
+            hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel={
               trimmedDescription ? 'Editar descrição do álbum' : 'Adicionar descrição ao álbum'
             }
-            style={({ pressed }) => [styles.descriptionPressable, pressed && styles.buttonPressed]}
+            style={({ pressed }) => [
+              styles.descriptionPressable,
+              { backgroundColor: pressed ? theme.backgroundSelected : theme.secondary },
+            ]}
           >
             <ThemedText
               type="small"
@@ -854,7 +857,12 @@ const styles = StyleSheet.create({
 
   descriptionPressable: {
     marginTop: Spacing.two,
-    alignSelf: 'flex-start',
+    width: '100%',
+    minHeight: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    justifyContent: 'center',
   },
   descriptionText: {
     fontSize: 14,
