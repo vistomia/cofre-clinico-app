@@ -24,6 +24,7 @@ const ICON_MAP = {
   'chevron.left': 'chevron_left',
   'chevron.left.chevron.right': 'compare_arrows',
   'chevron.right': 'chevron_right',
+  clock: 'schedule',
   'cross.case': 'medical_services',
   'doc.text': 'description',
   ellipsis: 'more_vert',

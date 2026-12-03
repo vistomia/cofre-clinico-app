@@ -96,19 +96,20 @@ export function ContactCardItem({
         </View>
 
         <View style={styles.infoColumn}>
-          <ThemedText
-            style={[styles.personName, { color: theme.personName }]}
-            numberOfLines={1}
-          >
-            {patient.name}
-          </ThemedText>
-          <ThemedText
-            type="small"
-            style={[styles.metaText, { color: theme.text }]}
-            numberOfLines={1}
-          >
-            Prontuário: {patient.medicalRecord}
-          </ThemedText>
+          <View style={styles.nameRow}>
+            <ThemedText
+              style={[styles.personName, { color: theme.personName }]}
+              numberOfLines={1}
+            >
+              {patient.name}
+            </ThemedText>
+            <ThemedText
+              style={[styles.recordInline, { color: theme.textSecondary }]}
+              numberOfLines={1}
+            >
+              #{patient.medicalRecord}
+            </ThemedText>
+          </View>
         </View>
 
         {onToggleFavorite ? (
@@ -170,17 +171,25 @@ const styles = StyleSheet.create({
   },
   infoColumn: {
     flex: 1,
-    gap: 1,
+    justifyContent: 'center',
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   personName: {
     fontSize: 16,
     fontWeight: '600',
     lineHeight: 21,
+    flexShrink: 1,
   },
-  metaText: {
-    fontSize: 12,
-    lineHeight: 16,
+  recordInline: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
     opacity: 0.72,
+    fontVariant: ['tabular-nums'],
   },
   actionButton: {
     width: 34,
