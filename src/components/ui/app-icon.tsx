@@ -4,6 +4,7 @@ import Svg, { Path } from 'react-native-svg';
 
 const ICON_MAP = {
   'arrow.counterclockwise': 'refresh',
+  'arrow.down.doc': 'file_download',
   'arrow.left.arrow.right': 'swap_horiz',
   'arrow.triangle.2.circlepath.camera.fill': 'cameraswitch',
   'arrow.up.left.and.arrow.down.right': 'open_in_full',
@@ -35,8 +36,10 @@ const ICON_MAP = {
   'folder.badge.plus': 'create_new_folder',
   'folder.badge.questionmark': 'folder_off',
   grid: 'grid_on',
+  icloud: 'cloud',
   'info.circle': 'info',
   internaldrive: 'hard_drive',
+  'lock.fill': 'lock',
   magnifyingglass: 'search',
   'mappin.and.ellipse': 'add_location_alt',
   minus: 'remove',
@@ -49,6 +52,7 @@ const ICON_MAP = {
   plus: 'add',
   'rectangle.split.2x1': 'compare',
   ruler: 'straighten',
+  'server.rack': 'dns',
   square: 'check_box_outline_blank',
   star: 'star_outline',
   'star.fill': 'star',
