@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useState } from 'react';
+import { useRouter } from 'expo-router';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -18,7 +18,6 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { BottomTabInset, Spacing } from '@/constants/theme';
-import { usePatients } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
 
 const RETENTION_OPTIONS = [
@@ -133,19 +132,12 @@ export default function ConfigScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const theme = useTheme();
   const router = useRouter();
-  const { patients, loadPatients } = usePatients();
 
   const [retentionId, setRetentionId] = useState<RetentionOptionId>('30');
   const [customDays, setCustomDays] = useState(45);
   const [customDaysInput, setCustomDaysInput] = useState('45');
   const [isEditingCustom, setIsEditingCustom] = useState(false);
   const [isRetentionModalVisible, setIsRetentionModalVisible] = useState(false);
-
-  useFocusEffect(
-    useCallback(() => {
-      loadPatients();
-    }, [loadPatients])
-  );
 
   const selectedRetention =
     RETENTION_OPTIONS.find((item) => item.id === retentionId) ?? RETENTION_OPTIONS[2];
@@ -196,53 +188,6 @@ export default function ConfigScreen() {
           <ThemedText style={[styles.headerTitle, { color: theme.text }]}>
             Configurações
           </ThemedText>
-          <View style={[styles.mockupTag, { backgroundColor: theme.secondary }]}>
-            <ThemedText style={[styles.mockupTagText, { color: theme.primary }]}>
-              Mockup
-            </ThemedText>
-          </View>
-        </View>
-
-        {/* Resumo do Cofre Clínico (Pacientes cadastrados) */}
-        <View style={[styles.summaryCard, { backgroundColor: theme.secondary }]}>
-          <View style={styles.summaryTopRow}>
-            <View style={[styles.summaryIconWrap, { backgroundColor: theme.primary }]}>
-              <AppIcon name="person" size={22} color="#ffffff" />
-            </View>
-            <View style={styles.summaryTextWrap}>
-              <ThemedText style={[styles.summaryLabel, { color: theme.personName }]}>
-                Pacientes cadastrados
-              </ThemedText>
-              <ThemedText style={[styles.summaryCount, { color: theme.text }]}>
-                {patients.length}
-              </ThemedText>
-            </View>
-          </View>
-
-          <View style={[styles.summaryDivider, { backgroundColor: `${theme.primary}18` }]} />
-
-          <View style={styles.summaryMetricsRow}>
-            <View style={styles.metricItem}>
-              <ThemedText style={[styles.metricValue, { color: theme.text }]}>4,8 GB</ThemedText>
-              <ThemedText style={[styles.metricLabel, { color: theme.textSecondary }]}>
-                Espaço usado
-              </ThemedText>
-            </View>
-            <View style={[styles.metricVerticalDivider, { backgroundColor: `${theme.primary}18` }]} />
-            <View style={styles.metricItem}>
-              <ThemedText style={[styles.metricValue, { color: theme.text }]}>148</ThemedText>
-              <ThemedText style={[styles.metricLabel, { color: theme.textSecondary }]}>
-                Fotos clínicas
-              </ThemedText>
-            </View>
-            <View style={[styles.metricVerticalDivider, { backgroundColor: `${theme.primary}18` }]} />
-            <View style={styles.metricItem}>
-              <ThemedText style={[styles.metricValue, { color: theme.text }]}>12</ThemedText>
-              <ThemedText style={[styles.metricLabel, { color: theme.textSecondary }]}>
-                Na lixeira
-              </ThemedText>
-            </View>
-          </View>
         </View>
 
         {/* Armazenamento e Lixeira */}
@@ -503,72 +448,6 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: '700',
     lineHeight: 34,
-  },
-  mockupTag: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  mockupTagText: {
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  summaryCard: {
-    borderRadius: 22,
-    padding: 16,
-    gap: 14,
-  },
-  summaryTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  summaryIconWrap: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  summaryTextWrap: {
-    flex: 1,
-  },
-  summaryLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  summaryCount: {
-    fontSize: 30,
-    fontWeight: '700',
-    lineHeight: 36,
-    fontVariant: ['tabular-nums'],
-  },
-  summaryDivider: {
-    height: StyleSheet.hairlineWidth,
-  },
-  summaryMetricsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  metricItem: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 2,
-  },
-  metricValue: {
-    fontSize: 16,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  metricLabel: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  metricVerticalDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 28,
   },
   sectionBlock: {
     gap: 8,

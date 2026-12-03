@@ -74,11 +74,11 @@ export function PhotoAnnotationModal({
       setMeasurement(annotation.measurement);
       setLinkedAlbumId(annotation.linkedAlbumId ?? null);
     } else {
-      setName(suggestedName);
+      setName('');
       setMeasurement('');
       setLinkedAlbumId(null);
     }
-  }, [annotation, suggestedName, visible]);
+  }, [annotation, visible]);
 
   const trimmedName = name.trim();
   const canSave = trimmedName.length > 0 && !isSaving && !isCreatingAlbum;
@@ -169,10 +169,7 @@ export function PhotoAnnotationModal({
               </View>
               <View>
                 <Text style={styles.title}>
-                  {isEditing ? 'Editar Marcação' : 'Nova Marcação na Foto'}
-                </Text>
-                <Text style={styles.subtitle}>
-                  Identifique a pinta ou lesão e registre sua medição
+                  {isEditing ? 'Editar Marcação' : 'Nova Marcação'}
                 </Text>
               </View>
             </View>
@@ -190,28 +187,29 @@ export function PhotoAnnotationModal({
           </View>
 
           <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Nome da pinta / lesão *</Text>
+            <Text style={styles.label}>Nome da marcação *</Text>
             <TextInput
               ref={nameInputRef}
               style={styles.input}
-              placeholder="Ex: Pinta A, Pinta B, Nevo dorsal"
-              placeholderTextColor="rgba(37, 119, 111, 0.55)"
+              placeholder="Digite o nome da marcação"
+              placeholderTextColor="rgba(44, 110, 103, 0.55)"
               value={name}
               onChangeText={setName}
               maxLength={60}
               editable={!isSaving}
+              autoFocus={!isEditing}
               returnKeyType="next"
               onSubmitEditing={() => measurementInputRef.current?.focus()}
             />
           </View>
 
           <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Medição de tamanho</Text>
+            <Text style={styles.label}>Medição</Text>
             <TextInput
               ref={measurementInputRef}
               style={styles.input}
-              placeholder="Ex: 4,5 mm ou 1,2 × 0,8 cm"
-              placeholderTextColor="rgba(37, 119, 111, 0.55)"
+              placeholder="Ex: 3,5 × 2,0 cm"
+              placeholderTextColor="rgba(44, 110, 103, 0.55)"
               value={measurement}
               onChangeText={setMeasurement}
               maxLength={60}

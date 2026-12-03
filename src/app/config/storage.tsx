@@ -10,13 +10,6 @@ import { Spacing } from '@/constants/theme';
 import { usePatients } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
 
-const LARGE_MEDIA_MOCK = [
-  { id: 'l1', size: '14,2 MB', bg: '#1b4d47', tag: 'HD' },
-  { id: 'l2', size: '11,8 MB', bg: '#285f58', tag: 'HD' },
-  { id: 'l3', size: '9,4 MB', bg: '#31726a', tag: 'HD' },
-  { id: 'l4', size: '8,1 MB', bg: '#133a36', extraCount: '+43' },
-];
-
 const TRASH_MEDIA_MOCK = [
   { id: 't1', size: '12,4 MB', bg: '#3e5c5a' },
   { id: 't2', size: '8,7 MB', bg: '#2d4b48' },
@@ -193,46 +186,6 @@ export default function StorageMockupScreen() {
             Revisar e excluir itens
           </ThemedText>
 
-          {/* Bloco: Maiores que 5 MB */}
-          <View style={styles.mediaGroup}>
-            <Pressable
-              onPress={() => handleMockAction('Arquivos maiores que 5 MB')}
-              style={({ pressed }) => [styles.mediaGroupHeader, pressed && styles.pressed]}
-            >
-              <ThemedText type="smallBold" style={styles.mediaGroupTitle}>
-                Maiores que 5 MB
-              </ThemedText>
-              <View style={styles.mediaGroupRight}>
-                <ThemedText style={[styles.mediaGroupSize, { color: theme.textSecondary }]}>
-                  1,9 GB
-                </ThemedText>
-                <AppIcon name="chevron.right" size={16} color={theme.textSecondary} />
-              </View>
-            </Pressable>
-
-            <View style={styles.mediaTilesRow}>
-              {LARGE_MEDIA_MOCK.map((item) => (
-                <Pressable
-                  key={item.id}
-                  onPress={() => handleMockAction('Revisar fotos maiores que 5 MB')}
-                  style={({ pressed }) => [
-                    styles.mediaTile,
-                    { backgroundColor: item.bg },
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <AppIcon name="photo.stack" size={24} color="rgba(255, 255, 255, 0.35)" />
-                  <Text style={styles.mediaTileSize}>{item.size}</Text>
-                  {item.extraCount && (
-                    <View style={styles.mediaTileOverlay}>
-                      <Text style={styles.mediaTileExtra}>{item.extraCount}</Text>
-                    </View>
-                  )}
-                </Pressable>
-              ))}
-            </View>
-          </View>
-
           {/* Bloco: Na lixeira */}
           <View style={styles.mediaGroup}>
             <Pressable
@@ -278,7 +231,7 @@ export default function StorageMockupScreen() {
         <View style={styles.sectionBlock}>
           <View style={styles.patientsHeaderRow}>
             <ThemedText type="smallBold" style={styles.sectionHeading}>
-              Pacientes
+              Pacientes ({patients.length > 0 ? patients.length : FALLBACK_PATIENTS.length})
             </ThemedText>
 
             <Pressable

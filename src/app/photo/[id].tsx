@@ -1,5 +1,6 @@
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, type ImageLoadEventData } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -44,6 +45,7 @@ import { eliminarFoto, obterTamanhoFoto } from '@/services/storage';
 const MIN_SCALE = 1;
 const MAX_SCALE = 5;
 const DOUBLE_TAP_SCALE = 2.5;
+const QUICK_MEASUREMENT_TOKENS = ['mm', 'cm', '×'] as const;
 
 function clampWorklet(value: number, min: number, max: number) {
   'worklet';
@@ -613,6 +615,20 @@ export default function PhotoViewerScreen() {
     [currentPhoto, resolvedFileSizes]
   );
 
+  const handleAppendWoundSizeToken = useCallback((token: string) => {
+    setWoundSizeDraft((current) => {
+      const cleaned = current.trimEnd();
+      if (!cleaned) {
+        return token === '×' ? '' : token;
+      }
+      if (token === '×') {
+        return `${cleaned} × `;
+      }
+      return `${cleaned} ${token}`;
+    });
+    woundSizeInputRef.current?.focus();
+  }, []);
+
   const handleCloseInfoModal = useCallback(() => {
     if (isSavingDetails) return;
     setIsInfoVisible(false);
@@ -1038,122 +1054,130 @@ export default function PhotoViewerScreen() {
       )}
 
       {showChrome && (
-        <View
-          pointerEvents="box-none"
-          style={[styles.topOverlay, { paddingTop: safeAreaInsets.top + Spacing.two }]}
-        >
-          <Pressable
-            onPress={() => router.back()}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Voltar para o álbum"
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+        <>
+          <LinearGradient
+            pointerEvents="none"
+            colors={['rgba(0, 0, 0, 0.64)', 'rgba(0, 0, 0, 0)']}
+            style={[styles.topScrim, { height: safeAreaInsets.top + 76 }]}
+          />
+
+          <View
+            pointerEvents="box-none"
+            style={[styles.topOverlay, { paddingTop: Math.max(safeAreaInsets.top, 12) + 8 }]}
           >
-            <AppIcon name="chevron.left" size={22} color="#ffffff" />
-          </Pressable>
+            <Pressable
+              onPress={() => router.back()}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Voltar para o álbum"
+              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            >
+              <AppIcon name="chevron.left" size={20} color="#ffffff" />
+            </Pressable>
 
-          <View style={styles.headerCenter}>
-            {Boolean(albumName) && (
-              <Text style={styles.headerTitle} numberOfLines={1}>
-                {albumName}
-              </Text>
-            )}
-            {photos.length > 0 && (
-              <Text style={styles.headerCounter}>
-                {currentIndex + 1} de {photos.length}
-              </Text>
-            )}
-          </View>
+            <View style={styles.headerCenter}>
+              {Boolean(albumName) && (
+                <Text style={styles.headerTitle} numberOfLines={1}>
+                  {albumName}
+                </Text>
+              )}
+              {photos.length > 0 && (
+                <Text style={styles.headerCounter}>
+                  {currentIndex + 1} de {photos.length}
+                </Text>
+              )}
+            </View>
 
-          {currentPhoto ? (
-            <View style={styles.headerRightActions}>
-              <Pressable
-                onPress={() => {
-                  setIsMarkingMode((active) => !active);
-                  setShowAnnotations(true);
-                }}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  isMarkingMode
-                    ? 'Desativar modo de marcação'
-                    : 'Marcar pintas ou lesões na foto'
-                }
-                style={({ pressed }) => [
-                  styles.iconButton,
-                  isMarkingMode && styles.iconButtonActive,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <AppIcon name="mappin.and.ellipse" size={20} color="#ffffff" />
-              </Pressable>
-
-              {currentAnnotations.length > 0 && (
+            {currentPhoto ? (
+              <View style={styles.headerRightActions}>
                 <Pressable
-                  onPress={() => setShowAnnotations((visible) => !visible)}
+                  onPress={() => {
+                    setIsMarkingMode((active) => !active);
+                    setShowAnnotations(true);
+                  }}
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel={
-                    showAnnotations ? 'Ocultar marcações na foto' : 'Mostrar marcações na foto'
+                    isMarkingMode
+                      ? 'Desativar modo de marcação'
+                      : 'Marcar pintas ou lesões na foto'
                   }
                   style={({ pressed }) => [
                     styles.iconButton,
-                    !showAnnotations && styles.iconButtonMuted,
+                    isMarkingMode && styles.iconButtonActive,
                     pressed && styles.pressed,
                   ]}
                 >
-                  <AppIcon
-                    name={showAnnotations ? 'eye' : 'eye.slash'}
-                    size={19}
-                    color="#ffffff"
-                  />
+                  <AppIcon name="mappin.and.ellipse" size={19} color="#ffffff" />
                 </Pressable>
-              )}
 
-              <Pressable
-                onPress={() => handleOpenInfoModal()}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Informações e descrição da foto"
-                style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-              >
-                <AppIcon name="info.circle" size={20} color="#ffffff" />
-              </Pressable>
-
-              <Pressable
-                onPress={handleRequestDeletePhoto}
-                disabled={isDeleting}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Excluir foto"
-                style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-              >
-                {isDeleting ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
-                ) : (
-                  <AppIcon name="trash" size={20} color="#ffffff" />
+                {currentAnnotations.length > 0 && (
+                  <Pressable
+                    onPress={() => setShowAnnotations((visible) => !visible)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      showAnnotations ? 'Ocultar marcações na foto' : 'Mostrar marcações na foto'
+                    }
+                    style={({ pressed }) => [
+                      styles.iconButton,
+                      !showAnnotations && styles.iconButtonMuted,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <AppIcon
+                      name={showAnnotations ? 'eye' : 'eye.slash'}
+                      size={18}
+                      color="#ffffff"
+                    />
+                  </Pressable>
                 )}
-              </Pressable>
-            </View>
-          ) : (
-            <View style={styles.iconButtonPlaceholder} />
-          )}
-        </View>
+
+                <Pressable
+                  onPress={() => handleOpenInfoModal()}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Informações e descrição da foto"
+                  style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+                >
+                  <AppIcon name="info.circle" size={19} color="#ffffff" />
+                </Pressable>
+
+                <Pressable
+                  onPress={handleRequestDeletePhoto}
+                  disabled={isDeleting}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Excluir foto"
+                  style={({ pressed }) => [styles.deleteIconButton, pressed && styles.pressed]}
+                >
+                  {isDeleting ? (
+                    <ActivityIndicator size="small" color="#ff9e9e" />
+                  ) : (
+                    <AppIcon name="trash" size={18} color="#ff9e9e" />
+                  )}
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.iconButtonPlaceholder} />
+            )}
+          </View>
+        </>
       )}
 
-      {/* Banner de Modo Marcação */}
+      {/* Banner compacto de Modo Marcação */}
       {isMarkingMode && currentPhoto && (
         <View
           pointerEvents="box-none"
           style={[
             styles.markingBannerContainer,
-            { top: safeAreaInsets.top + (showChrome ? 64 : Spacing.three) },
+            { top: Math.max(safeAreaInsets.top, 12) + (showChrome ? 60 : 12) },
           ]}
         >
           <View style={styles.markingBanner}>
-            <AppIcon name="mappin.and.ellipse" size={16} color="#ffffff" />
+            <AppIcon name="mappin.and.ellipse" size={15} color="#ffffff" />
             <Text style={styles.markingBannerText} numberOfLines={1}>
-              Toque sobre uma pinta para nomear e medir
+              Toque na imagem para marcar
             </Text>
             <Pressable
               onPress={() => setIsMarkingMode(false)}
@@ -1169,13 +1193,30 @@ export default function PhotoViewerScreen() {
       )}
 
       {showChrome && currentPhoto && (
-        <View
-          pointerEvents="box-none"
-          style={[styles.bottomOverlay, { paddingBottom: safeAreaInsets.bottom + Spacing.three }]}
-        >
-          {/* Marcações pontuais na foto (ex: Pinta A, Pinta B) */}
-          <View style={styles.annotationsStripRow}>
-            {currentAnnotations.length > 0 ? (
+        <>
+          <LinearGradient
+            pointerEvents="none"
+            colors={['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.78)']}
+            style={[
+              styles.bottomScrim,
+              {
+                height:
+                  Math.max(safeAreaInsets.bottom, 16) +
+                  (currentAnnotations.length > 0 ||
+                  Boolean(currentPhoto.woundSize?.trim()) ||
+                  Boolean(currentPhoto.description?.trim())
+                    ? 170
+                    : 105),
+              },
+            ]}
+          />
+
+          <View
+            pointerEvents="box-none"
+            style={[styles.bottomOverlay, { paddingBottom: Math.max(safeAreaInsets.bottom, 16) }]}
+          >
+            {/* Marcações pontuais na foto (exibido somente quando há marcações) */}
+            {currentAnnotations.length > 0 && (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -1185,11 +1226,23 @@ export default function PhotoViewerScreen() {
                   <Pressable
                     key={item.id}
                     onPress={() => handleSelectAnnotation(item)}
-                    style={({ pressed }) => [styles.annotationSummaryChip, pressed && styles.pressed]}
+                    onLongPress={() => handleEditAnnotation(item)}
+                    style={({ pressed }) => [
+                      styles.annotationSummaryChip,
+                      pressed && styles.pressed,
+                    ]}
                     accessibilityRole="button"
-                    accessibilityLabel={`Editar ${item.name}`}
+                    accessibilityLabel={
+                      item.linkedAlbumId !== null
+                        ? `Abrir álbum vinculado à ${item.name}`
+                        : `Editar ${item.name}`
+                    }
                   >
-                    <View style={styles.annotationSummaryDot} />
+                    {item.linkedAlbumId !== null ? (
+                      <AppIcon name="folder" size={12} color={AppPalette.secondary} />
+                    ) : (
+                      <View style={styles.annotationSummaryDot} />
+                    )}
                     <Text style={styles.annotationSummaryName} numberOfLines={1}>
                       {item.name}
                     </Text>
@@ -1198,137 +1251,94 @@ export default function PhotoViewerScreen() {
                         • {item.measurement}
                       </Text>
                     )}
+                    {item.linkedAlbumId !== null && (
+                      <AppIcon name="chevron.right" size={11} color={AppPalette.secondary} />
+                    )}
                   </Pressable>
                 ))}
-
-                <Pressable
-                  onPress={() => {
-                    setIsMarkingMode(true);
-                    setShowAnnotations(true);
-                  }}
-                  style={({ pressed }) => [styles.addPinMiniChip, pressed && styles.pressed]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Adicionar nova marcação"
-                >
-                  <AppIcon name="plus" size={13} color="#ffffff" />
-                  <Text style={styles.addPinMiniText}>Marcar</Text>
-                </Pressable>
               </ScrollView>
-            ) : (
+            )}
+
+            {/* Resumo clínico compacto (exibido apenas se houver medição ou descrição) */}
+            {(Boolean(currentPhoto.woundSize?.trim()) ||
+              Boolean(currentPhoto.description?.trim())) && (
               <Pressable
-                onPress={() => {
-                  setIsMarkingMode(true);
-                  setShowAnnotations(true);
-                }}
-                style={({ pressed }) => [styles.pinHintPill, pressed && styles.pressed]}
+                onPress={() => handleOpenInfoModal('description')}
                 accessibilityRole="button"
-                accessibilityLabel="Ativar marcação de pintas na foto"
+                accessibilityLabel="Editar notas clínicas da foto"
+                style={({ pressed }) => [styles.clinicalSummaryCard, pressed && styles.pressed]}
               >
-                <AppIcon name="mappin.and.ellipse" size={14} color={AppPalette.secondary} />
-                <Text style={styles.pinHintText}>
-                  Pressione sobre uma pinta na foto ou toque aqui para marcar
-                </Text>
+                {Boolean(currentPhoto.woundSize?.trim()) && (
+                  <View style={styles.clinicalMeasureBadge}>
+                    <AppIcon name="ruler" size={12} color={AppPalette.secondary} />
+                    <Text style={styles.clinicalMeasureText} numberOfLines={1}>
+                      {currentPhoto.woundSize?.trim()}
+                    </Text>
+                  </View>
+                )}
+                {Boolean(currentPhoto.description?.trim()) && (
+                  <Text style={styles.fullDescriptionText} numberOfLines={2}>
+                    {currentPhoto.description?.trim()}
+                  </Text>
+                )}
               </Pressable>
             )}
-          </View>
 
-          {/* Medição em cima e descrição completa embaixo */}
-          <View style={styles.clinicalOverlayContainer}>
-            <Pressable
-              onPress={() => handleOpenInfoModal('woundSize')}
-              accessibilityRole="button"
-              accessibilityLabel="Adicionar ou editar tamanho da ferida"
-              style={({ pressed }) => [
-                styles.woundSizePill,
-                Boolean(currentPhoto.woundSize?.trim()) && styles.quickActionPillFilled,
-                pressed && styles.pressed,
-              ]}
-            >
-              <AppIcon
-                name="ruler"
-                size={14}
-                color={
-                  currentPhoto.woundSize?.trim() ? '#ffffff' : 'rgba(255, 255, 255, 0.85)'
-                }
-              />
-              <Text style={styles.quickActionText}>
-                {currentPhoto.woundSize?.trim()
-                  ? `Medição: ${currentPhoto.woundSize.trim()}`
-                  : 'Adicionar tamanho da ferida'}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => handleOpenInfoModal('description')}
-              accessibilityRole="button"
-              accessibilityLabel="Adicionar ou editar descrição"
-              style={({ pressed }) => [
-                styles.descriptionBox,
-                Boolean(currentPhoto.description?.trim()) && styles.quickActionPillFilled,
-                pressed && styles.pressed,
-              ]}
-            >
-              <AppIcon
-                name="text.alignleft"
-                size={14}
-                color={
-                  currentPhoto.description?.trim() ? '#ffffff' : 'rgba(255, 255, 255, 0.85)'
-                }
-              />
-              <Text
-                style={[
-                  styles.fullDescriptionText,
-                  !currentPhoto.description?.trim() && styles.descriptionPlaceholderText,
-                ]}
-              >
-                {currentPhoto.description?.trim() || 'Adicionar descrição'}
-              </Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.bottomRow}>
-            <Pressable
-              onPress={() => handleGoToIndex(currentIndex - 1)}
-              disabled={!hasPrevious}
-              hitSlop={12}
-              accessibilityRole="button"
-              accessibilityLabel="Foto anterior"
-              style={({ pressed }) => [
-                styles.navButton,
-                !hasPrevious && styles.navButtonDisabled,
-                pressed && hasPrevious && styles.pressed,
-              ]}
-            >
-              <AppIcon name="chevron.left" size={20} color="#ffffff" />
-            </Pressable>
-
-            <Pressable onPress={() => handleOpenInfoModal()} style={styles.metaContainer}>
-              <Text style={styles.timestampText}>
-                {formatPhotoTimestamp(currentPhoto.createdAt)}
-              </Text>
-              {Boolean(patientName) && (
-                <Text style={styles.patientText} numberOfLines={1}>
-                  Paciente: {patientName}
-                </Text>
+            <View style={styles.bottomRow}>
+              {photos.length > 1 ? (
+                <Pressable
+                  onPress={() => handleGoToIndex(currentIndex - 1)}
+                  disabled={!hasPrevious}
+                  hitSlop={12}
+                  accessibilityRole="button"
+                  accessibilityLabel="Foto anterior"
+                  style={({ pressed }) => [
+                    styles.navButton,
+                    !hasPrevious && styles.navButtonDisabled,
+                    pressed && hasPrevious && styles.pressed,
+                  ]}
+                >
+                  <AppIcon name="chevron.left" size={18} color="#ffffff" />
+                </Pressable>
+              ) : (
+                <View style={styles.navSpacer} />
               )}
-            </Pressable>
 
-            <Pressable
-              onPress={() => handleGoToIndex(currentIndex + 1)}
-              disabled={!hasNext}
-              hitSlop={12}
-              accessibilityRole="button"
-              accessibilityLabel="Próxima foto"
-              style={({ pressed }) => [
-                styles.navButton,
-                !hasNext && styles.navButtonDisabled,
-                pressed && hasNext && styles.pressed,
-              ]}
-            >
-              <AppIcon name="chevron.right" size={20} color="#ffffff" />
-            </Pressable>
+              <Pressable
+                onPress={() => handleOpenInfoModal()}
+                style={({ pressed }) => [styles.metaPill, pressed && styles.pressed]}
+              >
+                <Text style={styles.timestampText} numberOfLines={1}>
+                  {formatPhotoTimestamp(currentPhoto.createdAt)}
+                </Text>
+                {Boolean(patientName) && (
+                  <Text style={styles.patientText} numberOfLines={1}>
+                    {patientName}
+                  </Text>
+                )}
+              </Pressable>
+
+              {photos.length > 1 ? (
+                <Pressable
+                  onPress={() => handleGoToIndex(currentIndex + 1)}
+                  disabled={!hasNext}
+                  hitSlop={12}
+                  accessibilityRole="button"
+                  accessibilityLabel="Próxima foto"
+                  style={({ pressed }) => [
+                    styles.navButton,
+                    !hasNext && styles.navButtonDisabled,
+                    pressed && hasNext && styles.pressed,
+                  ]}
+                >
+                  <AppIcon name="chevron.right" size={18} color="#ffffff" />
+                </Pressable>
+              ) : (
+                <View style={styles.navSpacer} />
+              )}
+            </View>
           </View>
-        </View>
+        </>
       )}
 
       {/* Modal de Informações Técnicas e Descrição da Foto */}
@@ -1362,7 +1372,7 @@ export default function PhotoViewerScreen() {
                 accessibilityLabel="Fechar informações"
                 style={({ pressed }) => [styles.infoCloseButton, pressed && styles.pressed]}
               >
-                <AppIcon name="xmark" size={16} color="#ffffff" />
+                <AppIcon name="xmark" size={16} color={AppPalette.primary} />
               </Pressable>
             </View>
 
@@ -1410,7 +1420,7 @@ export default function PhotoViewerScreen() {
                           <AppIcon
                             name="pencil"
                             size={15}
-                            color="rgba(255, 255, 255, 0.55)"
+                            color={AppPalette.textSecondary}
                           />
                         </Pressable>
                       </View>
@@ -1419,22 +1429,40 @@ export default function PhotoViewerScreen() {
                 </View>
               )}
 
-              {/* Descrição e Tamanho da Ferida */}
+              {/* Descrição e Medição */}
               <View style={styles.infoSection}>
-                <Text style={styles.infoSectionTitle}>Registro Clínico</Text>
+                <Text style={styles.infoSectionTitle}>Registro</Text>
 
                 <View style={styles.fieldGroup}>
-                  <Text style={styles.fieldLabel}>Tamanho da Ferida</Text>
+                  <Text style={styles.fieldLabel}>Medição</Text>
                   <TextInput
                     ref={woundSizeInputRef}
                     style={styles.singleLineInput}
-                    placeholder="Ex: 3,5 × 2,0 cm (comp. × larg.)"
-                    placeholderTextColor="rgba(255, 255, 255, 0.45)"
+                    placeholder="Ex: 3,5 × 2,0 cm"
+                    placeholderTextColor="rgba(44, 110, 103, 0.55)"
                     value={woundSizeDraft}
                     onChangeText={setWoundSizeDraft}
                     maxLength={80}
                     editable={!isSavingDetails}
                   />
+                  <View style={styles.quickTokensRow}>
+                    <Text style={styles.quickTokensHint}>Atalhos:</Text>
+                    {QUICK_MEASUREMENT_TOKENS.map((token) => (
+                      <Pressable
+                        key={token}
+                        onPress={() => handleAppendWoundSizeToken(token)}
+                        disabled={isSavingDetails}
+                        style={({ pressed }) => [
+                          styles.quickTokenChip,
+                          pressed && styles.pressed,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Inserir ${token}`}
+                      >
+                        <Text style={styles.quickTokenText}>{token}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
                 </View>
 
                 <View style={styles.fieldGroup}>
@@ -1442,8 +1470,8 @@ export default function PhotoViewerScreen() {
                   <TextInput
                     ref={descriptionInputRef}
                     style={styles.descriptionInput}
-                    placeholder="Adicione observações sobre a lesão, evolução ou contexto..."
-                    placeholderTextColor="rgba(255, 255, 255, 0.45)"
+                    placeholder="Adicione observações..."
+                    placeholderTextColor="rgba(44, 110, 103, 0.55)"
                     value={descriptionDraft}
                     onChangeText={setDescriptionDraft}
                     multiline
@@ -1598,6 +1626,12 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  topScrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
   topOverlay: {
     position: 'absolute',
     top: 0,
@@ -1606,14 +1640,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.three,
-    paddingBottom: Spacing.three,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    paddingHorizontal: 16,
+    gap: 8,
   },
   headerRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
+    gap: 8,
   },
   iconButton: {
     width: 40,
@@ -1621,20 +1654,31 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(0, 0, 0, 0.42)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  deleteIconButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(201, 42, 42, 0.28)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 138, 138, 0.36)',
   },
   iconButtonActive: {
     backgroundColor: AppPalette.primary,
-    borderWidth: 1,
-    borderColor: AppPalette.secondary,
+    borderColor: AppPalette.primary,
   },
   iconButtonMuted: {
-    opacity: 0.6,
+    opacity: 0.55,
   },
   markingBannerContainer: {
     position: 'absolute',
-    left: Spacing.three,
-    right: Spacing.three,
+    left: 16,
+    right: 16,
     alignItems: 'center',
   },
   markingBanner: {
@@ -1643,11 +1687,11 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingLeft: 12,
     paddingRight: 8,
-    paddingVertical: 8,
-    borderRadius: 18,
-    backgroundColor: 'rgba(3, 98, 89, 0.94)',
-    borderWidth: 1,
-    borderColor: 'rgba(211, 231, 231, 0.65)',
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: 'rgba(4, 73, 66, 0.92)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(230, 248, 247, 0.45)',
   },
   markingBannerText: {
     flex: 1,
@@ -1658,16 +1702,13 @@ const styles = StyleSheet.create({
   markingDoneButton: {
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 12,
+    borderRadius: 10,
     backgroundColor: AppPalette.secondary,
   },
   markingDoneText: {
     color: AppPalette.primary,
     fontSize: 12,
     fontWeight: '700',
-  },
-  annotationsStripRow: {
-    width: '100%',
   },
   annotationsChipTrack: {
     flexDirection: 'row',
@@ -1682,9 +1723,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 14,
-    backgroundColor: 'rgba(3, 98, 89, 0.85)',
+    backgroundColor: 'rgba(10, 20, 19, 0.68)',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(211, 231, 231, 0.6)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   annotationSummaryDot: {
     width: 7,
@@ -1704,145 +1745,112 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     maxWidth: 96,
   },
-  addPinMiniChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.28)',
-  },
-  addPinMiniText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  pinHintPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 12,
-    backgroundColor: 'rgba(3, 98, 89, 0.48)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(211, 231, 231, 0.42)',
-  },
-  pinHintText: {
-    flex: 1,
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '600',
-  },
   iconButtonPlaceholder: {
     width: 40,
     height: 40,
   },
-  iconFallback: {
-    color: '#ffffff',
-    fontSize: 20,
-    fontWeight: '600',
-    lineHeight: 22,
-  },
   headerCenter: {
     flex: 1,
     alignItems: 'center',
-    paddingHorizontal: Spacing.two,
+    paddingHorizontal: 6,
   },
   headerTitle: {
     color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '700',
   },
   headerCounter: {
     color: 'rgba(255, 255, 255, 0.8)',
-    fontSize: 13,
-    marginTop: 2,
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    marginTop: 1,
+  },
+  bottomScrim: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
   },
   bottomOverlay: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    paddingTop: Spacing.three,
-    paddingHorizontal: Spacing.three,
-    backgroundColor: 'rgba(0, 0, 0, 0.58)',
-    gap: Spacing.two,
+    paddingHorizontal: 16,
+    gap: 10,
   },
-  clinicalOverlayContainer: {
-    gap: Spacing.two,
+  clinicalSummaryCard: {
+    backgroundColor: 'rgba(10, 20, 19, 0.66)',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    gap: 4,
   },
-  woundSizePill: {
-    alignSelf: 'flex-start',
+  clinicalMeasureBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    gap: 5,
   },
-  descriptionBox: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  quickActionPillFilled: {
-    backgroundColor: 'rgba(10, 126, 164, 0.35)',
-    borderColor: '#036259',
-  },
-  quickActionIconFallback: {
-    fontSize: 13,
-  },
-  quickActionText: {
-    color: '#ffffff',
-    fontSize: 13,
-    fontWeight: '600',
+  clinicalMeasureText: {
+    color: AppPalette.secondary,
+    fontSize: 12,
+    fontWeight: '700',
   },
   fullDescriptionText: {
-    flex: 1,
-    color: '#ffffff',
+    color: 'rgba(255, 255, 255, 0.92)',
     fontSize: 13,
-    lineHeight: 19,
-  },
-  descriptionPlaceholderText: {
-    color: 'rgba(255, 255, 255, 0.8)',
+    lineHeight: 18,
   },
   fieldGroup: {
     gap: 6,
   },
   fieldLabel: {
-    color: 'rgba(255, 255, 255, 0.85)',
+    color: AppPalette.text,
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   singleLineInput: {
-    borderRadius: Spacing.two,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    color: '#ffffff',
-    paddingHorizontal: Spacing.three,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: AppPalette.surfaceSelected,
+    backgroundColor: AppPalette.secondary,
+    color: AppPalette.text,
+    paddingHorizontal: 14,
     paddingVertical: Platform.OS === 'ios' ? 12 : 10,
     fontSize: 15,
+  },
+  quickTokensRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+  },
+  quickTokensHint: {
+    color: AppPalette.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  quickTokenChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: AppPalette.secondary,
+    borderWidth: 1,
+    borderColor: AppPalette.surfaceSelected,
+  },
+  quickTokenText: {
+    color: AppPalette.primary,
+    fontSize: 13,
+    fontWeight: '700',
   },
   bottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: 10,
   },
   navButton: {
     width: 40,
@@ -1850,100 +1858,102 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(0, 0, 0, 0.42)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  navSpacer: {
+    width: 40,
+    height: 40,
   },
   navButtonDisabled: {
     opacity: 0.25,
   },
-  navFallback: {
-    color: '#ffffff',
-    fontSize: 22,
-    fontWeight: '600',
-    lineHeight: 24,
-  },
-  metaContainer: {
+  metaPill: {
     flex: 1,
     alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: 'rgba(0, 0, 0, 0.42)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   timestampText: {
     color: '#ffffff',
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '700',
   },
   patientText: {
     color: 'rgba(255, 255, 255, 0.78)',
-    fontSize: 12,
-    marginTop: 2,
+    fontSize: 11,
+    marginTop: 1,
   },
   infoModalBackdrop: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    backgroundColor: 'rgba(6, 26, 24, 0.52)',
   },
   infoSheet: {
     maxHeight: '82%',
-    backgroundColor: '#16171a',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingTop: Spacing.two,
-    paddingHorizontal: Spacing.four,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
+    backgroundColor: AppPalette.background,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    paddingTop: 10,
+    paddingHorizontal: 20,
+    borderTopWidth: 1,
+    borderColor: AppPalette.surfaceSelected,
   },
   infoHandle: {
     alignSelf: 'center',
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.28)',
-    marginBottom: Spacing.three,
+    backgroundColor: AppPalette.surfaceSelected,
+    marginBottom: 14,
   },
   infoSheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.three,
+    marginBottom: 14,
   },
   infoSheetTitle: {
-    color: '#ffffff',
+    color: AppPalette.text,
     fontSize: 18,
     fontWeight: '700',
   },
   infoCloseButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-  },
-  infoCloseFallback: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '600',
+    backgroundColor: AppPalette.secondary,
   },
   infoScrollContent: {
-    gap: Spacing.four,
-    paddingBottom: Spacing.two,
+    gap: 18,
+    paddingBottom: 12,
   },
   infoSection: {
-    gap: Spacing.two,
+    gap: 8,
   },
   infoSectionTitle: {
-    color: 'rgba(255, 255, 255, 0.65)',
+    color: AppPalette.textSecondary,
     fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
-    letterSpacing: 0.6,
+    letterSpacing: 0.4,
+    paddingHorizontal: 4,
   },
   descriptionInput: {
     minHeight: 88,
-    borderRadius: Spacing.two,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    color: '#ffffff',
-    paddingHorizontal: Spacing.three,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: AppPalette.surfaceSelected,
+    backgroundColor: AppPalette.secondary,
+    color: AppPalette.text,
+    paddingHorizontal: 14,
     paddingVertical: Platform.OS === 'ios' ? 12 : 10,
     fontSize: 15,
     lineHeight: 20,
@@ -1951,51 +1961,47 @@ const styles = StyleSheet.create({
   saveDescriptionButton: {
     alignSelf: 'flex-end',
     minWidth: 140,
-    paddingVertical: 10,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.two,
-    backgroundColor: '#036259',
+    height: 44,
+    paddingHorizontal: 20,
+    borderRadius: 14,
+    backgroundColor: AppPalette.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   saveDescriptionText: {
     color: '#ffffff',
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   infoCard: {
-    borderRadius: Spacing.three,
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    borderRadius: 18,
+    backgroundColor: AppPalette.secondary,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
   },
   infoRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.three,
-    paddingVertical: Spacing.two,
+    gap: 12,
+    paddingVertical: 11,
   },
   infoRowContent: {
     flex: 1,
     gap: 2,
   },
   infoRowLabel: {
-    color: 'rgba(255, 255, 255, 0.6)',
+    color: AppPalette.textSecondary,
     fontSize: 12,
+    fontWeight: '600',
   },
   infoRowValue: {
-    color: '#ffffff',
+    color: AppPalette.text,
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   infoRowDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  infoIconFallback: {
-    fontSize: 15,
+    backgroundColor: `${AppPalette.primary}18`,
   },
   pressed: {
     opacity: 0.7,
