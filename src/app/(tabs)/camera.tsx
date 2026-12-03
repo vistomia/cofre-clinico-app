@@ -44,7 +44,6 @@ export default function CameraScreen() {
   return (
     <>
       <ClinicalCamera
-        caption="Câmera Clínica"
         onPhotoCaptured={handlePhotoCaptured}
         inTabScreen
         capturedPhotos={photos}

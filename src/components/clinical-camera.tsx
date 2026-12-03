@@ -10,6 +10,7 @@ import {
 } from 'expo-camera';
 import * as Device from 'expo-device';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -17,7 +18,8 @@ import {
   Alert,
   type LayoutChangeEvent,
   Linking,
-  Modal,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -56,16 +58,14 @@ const FLASH_SYMBOLS = {
 } as const;
 
 const FOCUS_RETICLE_SIZE = 68;
-const VIEWFINDER_BG = '#061a18';
-const VIEWFINDER_OVERLAY = 'rgba(6, 26, 24, 0.72)';
-const VIEWFINDER_OVERLAY_SOFT = 'rgba(6, 26, 24, 0.56)';
 
-interface ZoomPreset {
-  id: string;
-  label: string;
-  zoom: number;
-  lensDeviceType?: string;
-}
+const ZOOM_STEPS = 40; // 1.0x até 5.0x em passos de 0.1x
+const ZOOM_TICK_SPACING = 12;
+const ZOOM_TRACK_WIDTH = ZOOM_STEPS * ZOOM_TICK_SPACING;
+const ZOOM_DIAL_WIDTH = 248;
+const ZOOM_DIAL_SIDE_PADDING = (ZOOM_DIAL_WIDTH - ZOOM_TICK_SPACING) / 2;
+const ZOOM_TICKS = Array.from({ length: ZOOM_STEPS + 1 }, (_, index) => index);
+const ZOOM_MAJOR_MARKS = [0, 10, 20, 30, 40];
 
 interface FocusPointState {
   id: number;
@@ -74,164 +74,13 @@ interface FocusPointState {
   status: 'focusing' | 'locked';
 }
 
-const DEFAULT_ZOOM_PRESETS: ZoomPreset[] = [
-  { id: '1x', label: '1x', zoom: 0 },
-  { id: '2x', label: '2x', zoom: 0.25 },
-  { id: '3x', label: '3x', zoom: 0.5 },
-  { id: '5x', label: '5x', zoom: 1 },
-];
-
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-function getLensShortLabel(lens: LensInfo, index: number): { label: string; order: number } {
-  const type = lens.deviceType;
-  if (type.includes('UltraWide')) {
-    return { label: '0.5x', order: 1 };
-  }
-  if (type.includes('WideAngle') && !type.includes('Dual') && !type.includes('Triple')) {
-    return { label: '1x', order: 2 };
-  }
-  if (type.includes('Telephoto')) {
-    return { label: '2x', order: 3 };
-  }
-  if (type.includes('Triple')) {
-    return { label: 'Auto', order: 0 };
-  }
-  if (type.includes('DualWide')) {
-    return { label: 'Dual', order: 4 };
-  }
-  if (type.includes('Dual')) {
-    return { label: 'Dual', order: 5 };
-  }
-  if (type.includes('TrueDepth')) {
-    return { label: '1x', order: 2 };
-  }
-  return { label: `L${index + 1}`, order: 10 + index };
-}
-
-function getLensFriendlyInfo(lens: LensInfo): {
-  title: string;
-  subtitle: string;
-  shortName: string;
-} {
-  const type = lens.deviceType;
-  if (type.includes('UltraWide')) {
-    return {
-      title: 'Ultra-angular (0.5x)',
-      subtitle: 'Campo amplo e fotos aproximadas',
-      shortName: 'Ultra 0.5x',
-    };
-  }
-  if (type.includes('WideAngle') && !type.includes('Dual') && !type.includes('Triple')) {
-    return {
-      title: 'Grande-angular (1x)',
-      subtitle: 'Lente principal de alta definição',
-      shortName: 'Principal',
-    };
-  }
-  if (type.includes('Telephoto')) {
-    return {
-      title: 'Teleobjetiva (2x+)',
-      subtitle: 'Zoom óptico para detalhes de lesões',
-      shortName: 'Teleobjetiva',
-    };
-  }
-  if (type.includes('Triple')) {
-    return {
-      title: 'Automática (Tripla)',
-      subtitle: 'Alterna entre macro, principal e tele',
-      shortName: 'Auto',
-    };
-  }
-  if (type.includes('DualWide')) {
-    return {
-      title: 'Automática (Dupla)',
-      subtitle: 'Alterna entre ultra-angular e principal',
-      shortName: 'Auto',
-    };
-  }
-  if (type.includes('Dual')) {
-    return {
-      title: 'Dupla (Principal + Tele)',
-      subtitle: 'Combinação de lentes traseiras',
-      shortName: 'Dupla',
-    };
-  }
-  if (type.includes('TrueDepth')) {
-    return {
-      title: 'Frontal TrueDepth',
-      subtitle: 'Câmera frontal de alta precisão',
-      shortName: 'TrueDepth',
-    };
-  }
-  if (type.includes('LiDAR')) {
-    return {
-      title: 'Lente com LiDAR',
-      subtitle: 'Auxílio de profundidade e foco',
-      shortName: 'LiDAR',
-    };
-  }
-  return {
-    title: lens.localizedName || 'Lente do dispositivo',
-    subtitle: 'Lente disponível no aparelho',
-    shortName: lens.localizedName || 'Padrão',
-  };
-}
-
-function buildLensPresets(lenses: LensInfo[]): ZoomPreset[] {
-  if (lenses.length === 0) return [];
-
-  const physicalLenses = lenses.filter(
-    (lens) =>
-      lens.deviceType.includes('UltraWide') ||
-      (lens.deviceType.includes('WideAngle') &&
-        !lens.deviceType.includes('Dual') &&
-        !lens.deviceType.includes('Triple')) ||
-      lens.deviceType.includes('Telephoto')
-  );
-
-  const sourceLenses = physicalLenses.length > 0 ? physicalLenses : lenses;
-
-  const seenLabels = new Set<string>();
-  const mapped = sourceLenses
-    .map((lens, index) => {
-      const { label, order } = getLensShortLabel(lens, index);
-      return {
-        id: lens.deviceType,
-        label,
-        order,
-        zoom: 0,
-        lensDeviceType: lens.deviceType,
-      };
-    })
-    .sort((a, b) => a.order - b.order)
-    .filter((item) => {
-      if (seenLabels.has(item.label)) return false;
-      seenLabels.add(item.label);
-      return true;
-    });
-
-  if (mapped.length === 1) {
-    return [
-      mapped[0],
-      {
-        id: `${mapped[0].id}-2x`,
-        label: '2x',
-        zoom: 0.25,
-        lensDeviceType: mapped[0].lensDeviceType,
-      },
-      {
-        id: `${mapped[0].id}-3x`,
-        label: '3x',
-        zoom: 0.5,
-        lensDeviceType: mapped[0].lensDeviceType,
-      },
-    ];
-  }
-
-  return mapped;
+function snapZoomToStep(rawZoom: number): number {
+  const stepIndex = clamp(Math.round(rawZoom * ZOOM_STEPS), 0, ZOOM_STEPS);
+  return stepIndex / ZOOM_STEPS;
 }
 
 export interface CapturedPhotoMetadata {
@@ -252,7 +101,7 @@ export interface ClinicalCameraProps {
   onPhotoCaptured: (tempUri: string, metadata?: CapturedPhotoMetadata) => Promise<void> | void;
   /** Se informado, exibe o botão de fechar (X) no canto superior esquerdo. */
   onClose?: () => void;
-  /** Indica que a câmera está renderizada dentro da tela de abas principais (ajusta proporções e espaçamento). */
+  /** Indica que a câmera está renderizada dentro da tela de abas principais (ajusta espaçamento). */
   inTabScreen?: boolean;
   /** Espaçamento extra opcional na base. */
   bottomOffset?: number;
@@ -289,23 +138,19 @@ export function ClinicalCamera({
   const [isScreenFocused, setIsScreenFocused] = useState(true);
   const [facing, setFacing] = useState<CameraType>('back');
   const [flash, setFlash] = useState<ClinicalFlashMode>('off');
-  const [showGrid, setShowGrid] = useState(true);
+  const [showGrid, setShowGrid] = useState(false);
   const [zoom, setZoom] = useState(0);
   const [autofocus, setAutofocus] = useState<FocusMode>('off');
   const [availableLenses, setAvailableLenses] = useState<LensInfo[]>([]);
-  const [lensesByFacing, setLensesByFacing] = useState<Record<CameraType, LensInfo[]>>({
-    back: [],
-    front: [],
-  });
   const [selectedLens, setSelectedLens] = useState<string | undefined>(undefined);
   const [isCameraReady, setIsCameraReady] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
-  const [isCameraPickerVisible, setIsCameraPickerVisible] = useState(false);
   const [focusPoint, setFocusPoint] = useState<FocusPointState | null>(null);
-  const [showFocusHint, setShowFocusHint] = useState(true);
 
   const cameraRef = useRef<CameraView>(null);
   const batchScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const zoomScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const isPinchingRef = useRef(false);
   const zoomRef = useRef(zoom);
   const facingRef = useRef(facing);
   const autofocusRef = useRef(autofocus);
@@ -329,8 +174,6 @@ export function ClinicalCamera({
 
   const pinchStartZoomRef = useRef(0);
   const viewfinderSizeRef = useRef({ width: 0, height: 0 });
-  const zoomSliderWidthRef = useRef(0);
-  const pendingLensRef = useRef<string | undefined>(undefined);
 
   const focusTriggerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusConfirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -365,11 +208,7 @@ export function ClinicalCamera({
   }, []);
 
   useEffect(() => {
-    const hintTimer = setTimeout(() => {
-      setShowFocusHint(false);
-    }, 4500);
     return () => {
-      clearTimeout(hintTimer);
       clearFocusTimers();
       cancelAnimation(reticleOpacity);
       cancelAnimation(reticleScale);
@@ -381,19 +220,12 @@ export function ClinicalCamera({
       setIsScreenFocused(true);
       return () => {
         setIsScreenFocused(false);
-        setIsCameraPickerVisible(false);
       };
     }, [])
   );
 
   const pickPreferredLens = useCallback((lenses: LensInfo[], current?: string) => {
     if (lenses.length === 0) return undefined;
-
-    if (pendingLensRef.current && lenses.some((l) => l.deviceType === pendingLensRef.current)) {
-      const target = pendingLensRef.current;
-      pendingLensRef.current = undefined;
-      return target;
-    }
 
     if (current && lenses.some((l) => l.deviceType === current)) {
       return current;
@@ -413,9 +245,7 @@ export function ClinicalCamera({
     if (Platform.OS !== 'ios' || !cameraRef.current) return;
     try {
       const lenses = await cameraRef.current.getAvailableLensesAsync();
-      const activeFacing = facingRef.current;
       setAvailableLenses(lenses);
-      setLensesByFacing((prev) => ({ ...prev, [activeFacing]: lenses }));
       setSelectedLens((current) => pickPreferredLens(lenses, current));
     } catch {
       // Dispositivos/simuladores sem suporte a múltiplas lentes
@@ -425,9 +255,7 @@ export function ClinicalCamera({
   const handleAvailableLensesChanged = useCallback(
     (event: AvailableLenses) => {
       const lenses = event.lenses ?? [];
-      const activeFacing = facingRef.current;
       setAvailableLenses(lenses);
-      setLensesByFacing((prev) => ({ ...prev, [activeFacing]: lenses }));
       setSelectedLens((current) => pickPreferredLens(lenses, current));
     },
     [pickPreferredLens]
@@ -445,49 +273,45 @@ export function ClinicalCamera({
     });
   }, []);
 
-  const switchCameraDevice = useCallback(
-    (nextFacing: CameraType, nextLensDeviceType?: string) => {
-      clearFocusTimers();
-      setFocusPoint(null);
-      setAutofocus('off');
-      reticleOpacity.value = 0;
-
-      if (nextFacing === facingRef.current) {
-        if (Platform.OS === 'ios' && nextLensDeviceType !== undefined) {
-          setSelectedLens(nextLensDeviceType);
-          setZoom(0);
-        }
-        return;
-      }
-
-      setIsCameraReady(false);
-      setZoom(0);
-      pendingLensRef.current = nextLensDeviceType;
-      setSelectedLens(nextLensDeviceType);
-      setAvailableLenses(lensesByFacing[nextFacing] ?? []);
-      setFacing(nextFacing);
-    },
-    [clearFocusTimers, lensesByFacing, reticleOpacity]
-  );
-
   const handleToggleFacing = useCallback(() => {
+    clearFocusTimers();
+    setFocusPoint(null);
+    setAutofocus('off');
+    reticleOpacity.value = 0;
+
     const nextFacing: CameraType = facingRef.current === 'back' ? 'front' : 'back';
-    switchCameraDevice(nextFacing);
-  }, [switchCameraDevice]);
+    setIsCameraReady(false);
+    zoomRef.current = 0;
+    setZoom(0);
+    zoomScrollRef.current?.scrollTo({ x: 0, animated: false });
+    setSelectedLens(undefined);
+    setAvailableLenses([]);
+    setFacing(nextFacing);
+  }, [clearFocusTimers, reticleOpacity]);
 
   const handleToggleGrid = useCallback(() => {
     setShowGrid((current) => !current);
   }, []);
 
-  const handleStepZoom = useCallback((delta: number) => {
-    setZoom((current) => clamp(Number((current + delta).toFixed(2)), 0, 1));
+  const handleZoomScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (isPinchingRef.current || isCapturingRef.current) return;
+    const offsetX = event.nativeEvent.contentOffset.x;
+    const nextZoom = snapZoomToStep(offsetX / ZOOM_TRACK_WIDTH);
+    if (nextZoom !== zoomRef.current) {
+      zoomRef.current = nextZoom;
+      setZoom(nextZoom);
+    }
   }, []);
 
-  const handleSelectPreset = useCallback((preset: ZoomPreset) => {
-    if (Platform.OS === 'ios' && preset.lensDeviceType) {
-      setSelectedLens(preset.lensDeviceType);
-    }
-    setZoom(preset.zoom);
+  const handleJumpToZoom = useCallback((targetZoom: number) => {
+    if (isCapturingRef.current) return;
+    const snapped = snapZoomToStep(targetZoom);
+    zoomRef.current = snapped;
+    setZoom(snapped);
+    zoomScrollRef.current?.scrollTo({
+      x: snapped * ZOOM_TRACK_WIDTH,
+      animated: true,
+    });
   }, []);
 
   const handleRequestPermission = useCallback(async () => {
@@ -508,7 +332,6 @@ export function ClinicalCamera({
       const clampedY = height > half * 2 ? clamp(tapY, half, height - half) : tapY;
 
       clearFocusTimers();
-      setShowFocusHint(false);
 
       const pointId = Date.now();
       setFocusPoint({
@@ -525,12 +348,12 @@ export function ClinicalCamera({
 
       reticleOpacity.value = withSequence(
         withTiming(1, { duration: 140 }),
-        withDelay(1100, withTiming(0, { duration: 300 }))
+        withDelay(1000, withTiming(0, { duration: 280 }))
       );
       reticleScale.value = withSequence(
         withTiming(1, { duration: 180 }),
-        withTiming(0.92, { duration: 130 }),
-        withTiming(1, { duration: 130 })
+        withTiming(0.92, { duration: 120 }),
+        withTiming(1, { duration: 120 })
       );
 
       // Força um novo ciclo de autofoco nativo no Android (CameraX) e iOS (AVFoundation)
@@ -549,14 +372,13 @@ export function ClinicalCamera({
         );
       }, 420);
 
-      // Retorna para foco contínuo após estabilizar para manter nitidez em movimentos clínicos
       focusResetTimerRef.current = setTimeout(() => {
         setAutofocus('off');
       }, 1750);
 
       focusHideTimerRef.current = setTimeout(() => {
         setFocusPoint((current) => (current && current.id === pointId ? null : current));
-      }, 1600);
+      }, 1500);
     },
     [clearFocusTimers, reticleOpacity, reticleScale]
   );
@@ -565,12 +387,24 @@ export function ClinicalCamera({
     const pinchGesture = Gesture.Pinch()
       .runOnJS(true)
       .onBegin(() => {
+        isPinchingRef.current = true;
         pinchStartZoomRef.current = zoomRef.current;
       })
       .onUpdate((event) => {
-        const delta = (event.scale - 1) * 0.38;
-        const nextZoom = clamp(pinchStartZoomRef.current + delta, 0, 1);
-        setZoom(nextZoom);
+        if (event.scale <= 0) return;
+        const delta = Math.log2(event.scale) * 0.45;
+        const nextZoom = snapZoomToStep(pinchStartZoomRef.current + delta);
+        if (nextZoom !== zoomRef.current) {
+          zoomRef.current = nextZoom;
+          setZoom(nextZoom);
+          zoomScrollRef.current?.scrollTo({
+            x: nextZoom * ZOOM_TRACK_WIDTH,
+            animated: false,
+          });
+        }
+      })
+      .onFinalize(() => {
+        isPinchingRef.current = false;
       });
 
     const tapGesture = Gesture.Tap()
@@ -586,72 +420,20 @@ export function ClinicalCamera({
     return Gesture.Exclusive(pinchGesture, tapGesture);
   }, [handleTapToFocus]);
 
-  const updateZoomFromSliderX = useCallback((x: number) => {
-    const width = zoomSliderWidthRef.current;
-    if (width <= 0 || isCapturingRef.current) return;
-    const ratio = clamp(x / width, 0, 1);
-    setZoom(Number(ratio.toFixed(3)));
-  }, []);
-
-  const zoomSliderGesture = useMemo(() => {
-    const pan = Gesture.Pan()
-      .runOnJS(true)
-      .minDistance(0)
-      .onBegin((event) => {
-        updateZoomFromSliderX(event.x);
-      })
-      .onUpdate((event) => {
-        updateZoomFromSliderX(event.x);
-      });
-
-    const tap = Gesture.Tap()
-      .runOnJS(true)
-      .onEnd((event, success) => {
-        if (success) {
-          updateZoomFromSliderX(event.x);
-        }
-      });
-
-    return Gesture.Simultaneous(pan, tap);
-  }, [updateZoomFromSliderX]);
-
   const handleViewfinderLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     viewfinderSizeRef.current = { width, height };
   }, []);
-
-  const handleSliderLayout = useCallback((event: LayoutChangeEvent) => {
-    zoomSliderWidthRef.current = event.nativeEvent.layout.width;
-  }, []);
-
-  const lensPresets = useMemo(() => {
-    const iosPresets = Platform.OS === 'ios' ? buildLensPresets(availableLenses) : [];
-    return iosPresets.length > 0 ? iosPresets : DEFAULT_ZOOM_PRESETS;
-  }, [availableLenses]);
 
   const activeLensInfo = useMemo(
     () => availableLenses.find((l) => l.deviceType === selectedLens),
     [availableLenses, selectedLens]
   );
 
-  const activeCameraLabel = useMemo(() => {
-    const side = facing === 'back' ? 'Traseira' : 'Frontal';
-    if (Platform.OS === 'ios' && activeLensInfo) {
-      const friendly = getLensFriendlyInfo(activeLensInfo);
-      return `${side} • ${friendly.shortName}`;
-    }
-    return `Câmera ${side}`;
-  }, [activeLensInfo, facing]);
-
   const zoomDisplayLabel = useMemo(() => {
-    const baseMultiplier = selectedLens?.includes('UltraWide')
-      ? 0.5
-      : selectedLens?.includes('Telephoto')
-        ? 2.0
-        : 1.0;
-    const effective = baseMultiplier * (1 + zoom * 4);
+    const effective = 1 + zoom * 4;
     return `${effective.toFixed(1)}x`;
-  }, [selectedLens, zoom]);
+  }, [zoom]);
 
   const handleCapture = useCallback(async () => {
     if (!cameraRef.current || !isCameraReady || isCapturing) return;
@@ -707,17 +489,17 @@ export function ClinicalCamera({
   const resolvedBottomPadding = useMemo(() => {
     if (inTabScreen) {
       if (Platform.OS === 'android') {
-        return 8 + bottomOffset;
+        return 14 + bottomOffset;
       }
       if (Platform.OS === 'ios') {
-        return Math.max(insets.bottom, 50) + 6 + bottomOffset;
+        return Math.max(insets.bottom, 50) + 12 + bottomOffset;
       }
-      return 12 + bottomOffset;
+      return 16 + bottomOffset;
     }
-    return Math.max(insets.bottom, 14) + 6 + bottomOffset;
+    return Math.max(insets.bottom, 18) + 12 + bottomOffset;
   }, [bottomOffset, inTabScreen, insets.bottom]);
 
-  const resolvedTopPadding = Math.max(insets.top, 8) + (inTabScreen ? 4 : 8);
+  const resolvedTopPadding = Math.max(insets.top, 12) + 8;
 
   if (!permission) {
     return (
@@ -747,7 +529,10 @@ export function ClinicalCamera({
           <View style={styles.permissionHeader}>
             <Pressable
               onPress={onClose}
-              style={({ pressed }) => [styles.topIconButton, pressed && styles.buttonPressed]}
+              style={({ pressed }) => [
+                styles.permissionCloseButton,
+                pressed && styles.buttonPressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel="Fechar câmera"
             >
@@ -782,89 +567,132 @@ export function ClinicalCamera({
   const batchCount = capturedPhotos?.length ?? 0;
   const hasBatchPhotos = batchCount > 0;
   const latestBatchPhoto = hasBatchPhotos && capturedPhotos ? capturedPhotos[batchCount - 1] : null;
-  const resolvedSaveLabel =
-    saveButtonLabel ?? (batchCount === 1 ? 'Salvar (1)' : `Salvar (${batchCount})`);
-  const zoomPercent = `${Math.round(zoom * 100)}%` as const;
-  const pickerLenses = lensesByFacing[facing]?.length > 0 ? lensesByFacing[facing] : availableLenses;
+  const resolvedSaveLabel = saveButtonLabel ?? 'Salvar';
 
   return (
     <View style={styles.container}>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
 
-      {/* Barra Superior Integrada à Nova Paleta */}
+      {/* Visor em Tela Cheia */}
+      <GestureDetector gesture={viewfinderGesture}>
+        <View style={styles.cameraStage} onLayout={handleViewfinderLayout}>
+          <CameraView
+            ref={cameraRef}
+            style={StyleSheet.absoluteFill}
+            facing={facing}
+            mode="picture"
+            active={isScreenFocused}
+            flash={flash}
+            enableTorch={false}
+            zoom={zoom}
+            autofocus={autofocus}
+            selectedLens={Platform.OS === 'ios' ? selectedLens : undefined}
+            animateShutter
+            onCameraReady={handleCameraReady}
+            onAvailableLensesChanged={handleAvailableLensesChanged}
+            onMountError={(event) => {
+              console.error('Erro ao inicializar câmera:', event.message);
+              Alert.alert('Erro na câmera', 'Não foi possível iniciar a câmera do dispositivo.');
+            }}
+          />
+
+          {/* Grade 3x3 translúcida + mira central clínica (opcional) */}
+          {showGrid && (
+            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              <View style={[styles.gridLineHorizontal, { top: '33.33%' }]} />
+              <View style={[styles.gridLineHorizontal, { top: '66.66%' }]} />
+              <View style={[styles.gridLineVertical, { left: '33.33%' }]} />
+              <View style={[styles.gridLineVertical, { left: '66.66%' }]} />
+              <View style={styles.centerCrosshair}>
+                <View style={styles.centerCrosshairH} />
+                <View style={styles.centerCrosshairV} />
+              </View>
+            </View>
+          )}
+
+          {/* Retículo animado de toque para focar */}
+          {focusPoint && (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.focusReticle,
+                {
+                  left: focusPoint.x - FOCUS_RETICLE_SIZE / 2,
+                  top: focusPoint.y - FOCUS_RETICLE_SIZE / 2,
+                },
+                reticleAnimatedStyle,
+              ]}
+            >
+              <View style={[styles.focusCorner, styles.focusCornerTL]} />
+              <View style={[styles.focusCorner, styles.focusCornerTR]} />
+              <View style={[styles.focusCorner, styles.focusCornerBL]} />
+              <View style={[styles.focusCorner, styles.focusCornerBR]} />
+              <View
+                style={[
+                  styles.focusCenterDot,
+                  focusPoint.status === 'locked' && styles.focusCenterDotLocked,
+                ]}
+              />
+            </Animated.View>
+          )}
+        </View>
+      </GestureDetector>
+
+      {/* Gradiente superior sutil para legibilidade dos controles */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(0, 0, 0, 0.52)', 'rgba(0, 0, 0, 0)']}
+        style={[styles.topScrim, { height: resolvedTopPadding + 68 }]}
+      />
+
+      {/* Barra Superior Flutuante */}
       <View
-        style={[
-          styles.topBar,
-          {
-            paddingTop: resolvedTopPadding,
-            paddingBottom: inTabScreen ? 8 : 10,
-          },
-        ]}
+        pointerEvents="box-none"
+        style={[styles.topOverlay, { paddingTop: resolvedTopPadding }]}
       >
         <View style={styles.topLeftGroup}>
           {onClose && (
             <Pressable
               onPress={onClose}
               disabled={isCapturing}
-              style={({ pressed }) => [styles.topIconButton, pressed && styles.buttonPressed]}
+              style={({ pressed }) => [styles.overlayIconButton, pressed && styles.buttonPressed]}
               accessibilityRole="button"
               accessibilityLabel="Fechar câmera"
             >
-              <AppIcon name="xmark" size={18} color={AppPalette.primary} />
+              <AppIcon name="xmark" size={18} color="#ffffff" />
             </Pressable>
           )}
 
-          <Pressable
-            onPress={() => setIsCameraPickerVisible(true)}
-            disabled={isCapturing}
-            style={({ pressed }) => [
-              styles.cameraSelectorPill,
-              pressed && styles.surfacePressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel={`Escolher câmera do dispositivo. Atual: ${activeCameraLabel}`}
-          >
-            <AppIcon name="camera.aperture" size={16} color={AppPalette.primary} />
-            <Text style={styles.cameraSelectorText} numberOfLines={1}>
-              {activeCameraLabel}
-            </Text>
-            <AppIcon name="chevron.down" size={15} color={AppPalette.primary} />
-          </Pressable>
+          {Boolean(caption) && (
+            <View style={styles.captionPill}>
+              <Text style={styles.captionText} numberOfLines={1}>
+                {caption}
+              </Text>
+            </View>
+          )}
         </View>
 
-        <View style={styles.topRightControls}>
+        <View style={styles.topRightGroup}>
           <Pressable
             onPress={handleCycleFlash}
             disabled={isCapturing}
             style={({ pressed }) => [
-              styles.topPillButton,
-              isFlashHighlighted && styles.topControlActive,
+              styles.overlayIconButton,
+              isFlashHighlighted && styles.overlayIconButtonActive,
               pressed && styles.buttonPressed,
             ]}
             accessibilityRole="button"
             accessibilityLabel={`Flash: ${FLASH_LABELS[flash]}`}
           >
-            <AppIcon
-              name={FLASH_SYMBOLS[flash]}
-              size={15}
-              color={isFlashHighlighted ? '#ffffff' : AppPalette.primary}
-            />
-            <Text
-              style={[
-                styles.topPillButtonText,
-                isFlashHighlighted && styles.topControlActiveText,
-              ]}
-            >
-              {FLASH_LABELS[flash]}
-            </Text>
+            <AppIcon name={FLASH_SYMBOLS[flash]} size={18} color="#ffffff" />
           </Pressable>
 
           <Pressable
             onPress={handleToggleGrid}
             disabled={isCapturing}
             style={({ pressed }) => [
-              styles.topIconButton,
-              showGrid && styles.topControlActive,
+              styles.overlayIconButton,
+              showGrid && styles.overlayIconButtonActive,
               pressed && styles.buttonPressed,
             ]}
             accessibilityRole="button"
@@ -872,289 +700,171 @@ export function ClinicalCamera({
               showGrid ? 'Ocultar grade de alinhamento' : 'Mostrar grade de alinhamento'
             }
           >
-            <AppIcon
-              name="grid"
-              size={17}
-              color={showGrid ? '#ffffff' : AppPalette.primary}
-            />
+            <AppIcon name="grid" size={18} color="#ffffff" />
           </Pressable>
         </View>
       </View>
 
-      {/* Visor Principal da Câmera com Proporção Adaptada */}
-      <View
+      {/* Gradiente inferior sutil para os controles de disparo */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.72)']}
         style={[
-          styles.viewfinderOuter,
-          inTabScreen && styles.viewfinderOuterTab,
+          styles.bottomScrim,
+          { height: resolvedBottomPadding + (hasBatchPhotos ? 225 : 165) },
         ]}
+      />
+
+      {/* Controles Inferiores Flutuantes */}
+      <View
+        pointerEvents="box-none"
+        style={[styles.bottomOverlay, { paddingBottom: resolvedBottomPadding }]}
       >
-        <GestureDetector gesture={viewfinderGesture}>
-          <View style={styles.cameraStage} onLayout={handleViewfinderLayout}>
-            <CameraView
-              ref={cameraRef}
-              style={styles.camera}
-              facing={facing}
-              mode="picture"
-              active={isScreenFocused}
-              flash={flash}
-              enableTorch={false}
-              zoom={zoom}
-              autofocus={autofocus}
-              selectedLens={Platform.OS === 'ios' ? selectedLens : undefined}
-              animateShutter
-              onCameraReady={handleCameraReady}
-              onAvailableLensesChanged={handleAvailableLensesChanged}
-              onMountError={(event) => {
-                console.error('Erro ao inicializar câmera:', event.message);
-                Alert.alert('Erro na câmera', 'Não foi possível iniciar a câmera do dispositivo.');
-              }}
-            />
-
-            {/* Grade 3x3 translúcida + mira central clínica */}
-            {showGrid && (
-              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-                <View style={[styles.gridLineHorizontal, { top: '33.33%' }]} />
-                <View style={[styles.gridLineHorizontal, { top: '66.66%' }]} />
-                <View style={[styles.gridLineVertical, { left: '33.33%' }]} />
-                <View style={[styles.gridLineVertical, { left: '66.66%' }]} />
-                <View style={styles.centerCrosshair}>
-                  <View style={styles.centerCrosshairH} />
-                  <View style={styles.centerCrosshairV} />
-                </View>
-              </View>
-            )}
-
-            {/* Indicador animado de toque para focar */}
-            {focusPoint && (
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  styles.focusReticle,
-                  {
-                    left: focusPoint.x - FOCUS_RETICLE_SIZE / 2,
-                    top: focusPoint.y - FOCUS_RETICLE_SIZE / 2,
-                  },
-                  reticleAnimatedStyle,
-                ]}
-              >
-                <View style={[styles.focusCorner, styles.focusCornerTL]} />
-                <View style={[styles.focusCorner, styles.focusCornerTR]} />
-                <View style={[styles.focusCorner, styles.focusCornerBL]} />
-                <View style={[styles.focusCorner, styles.focusCornerBR]} />
-                <View
-                  style={[
-                    styles.focusCenterDot,
-                    focusPoint.status === 'locked' && styles.focusCenterDotLocked,
-                  ]}
-                />
-              </Animated.View>
-            )}
-          </View>
-        </GestureDetector>
-
-        {/* HUD Superior do Visor: contexto + status de foco */}
-        <View pointerEvents="none" style={styles.viewfinderTopHud}>
-          <View style={styles.captionHudPill}>
-            <AppIcon name="checkmark.shield.fill" size={12} color={AppPalette.secondary} />
-            <Text style={styles.captionHudText} numberOfLines={1}>
-              {caption || 'Câmera Clínica'}
-            </Text>
-          </View>
-
-          {focusPoint ? (
-            <View style={styles.focusStatusPill}>
-              <AppIcon name="viewfinder" size={13} color="#ffffff" />
-              <Text style={styles.focusStatusText}>
-                {focusPoint.status === 'locked' ? 'Focado' : 'Focando...'}
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.zoomHudPill}>
-              <Text style={styles.zoomHudText}>{zoomDisplayLabel}</Text>
-            </View>
-          )}
-        </View>
-
-        {/* Atalhos de Lentes / Zoom fora do GestureDetector para não disparar foco ao tocar */}
-        <View style={styles.viewfinderBottomHud} pointerEvents="box-none">
-          {showFocusHint && !focusPoint && (
-            <View pointerEvents="none" style={styles.focusHintPill}>
-              <AppIcon name="viewfinder" size={12} color={AppPalette.secondary} />
-              <Text style={styles.focusHintText}>Toque na imagem para focar</Text>
-            </View>
-          )}
-
-          <View style={styles.lensPillTrack}>
+        {/* Bandeja compacta de lote (visível apenas após capturar fotos) */}
+        {hasBatchPhotos && capturedPhotos && (
+          <View style={styles.batchTray}>
             <ScrollView
+              ref={batchScrollRef}
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.lensPillContent}
+              contentContainerStyle={styles.batchThumbTrack}
+              onContentSizeChange={() => batchScrollRef.current?.scrollToEnd({ animated: true })}
             >
-              {lensPresets.map((preset) => {
-                const isSelected = preset.lensDeviceType
-                  ? selectedLens === preset.lensDeviceType &&
-                    Math.abs(zoom - preset.zoom) < 0.08
-                  : Math.abs(zoom - preset.zoom) < 0.08;
-
-                return (
+              {capturedPhotos.map((item, index) => (
+                <View key={item.id} style={styles.batchThumbCard}>
                   <Pressable
-                    key={preset.id}
-                    onPress={() => handleSelectPreset(preset)}
-                    disabled={isCapturing}
+                    onPress={() => onReviewPhotos?.(index)}
+                    disabled={isSavingBatch}
                     style={({ pressed }) => [
-                      styles.lensChip,
-                      isSelected && styles.lensChipActive,
+                      StyleSheet.absoluteFill,
                       pressed && styles.buttonPressed,
                     ]}
                     accessibilityRole="button"
-                    accessibilityLabel={`Selecionar lente ou zoom ${preset.label}`}
+                    accessibilityLabel={`Visualizar foto ${index + 1}`}
                   >
-                    <Text
-                      style={[
-                        styles.lensChipText,
-                        isSelected && styles.lensChipTextActive,
+                    <Image
+                      source={{ uri: item.tempUri }}
+                      style={styles.batchThumbImage}
+                      contentFit="cover"
+                    />
+                  </Pressable>
+
+                  {onRemovePhoto && (
+                    <Pressable
+                      onPress={() => onRemovePhoto(item.id)}
+                      disabled={isSavingBatch}
+                      hitSlop={6}
+                      style={({ pressed }) => [
+                        styles.batchRemoveButton,
+                        pressed && styles.buttonPressed,
                       ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remover foto ${index + 1}`}
                     >
-                      {preset.label}
-                    </Text>
+                      <AppIcon name="xmark" size={10} color="#ffffff" />
+                    </Pressable>
+                  )}
+                </View>
+              ))}
+            </ScrollView>
+
+            {onSaveBatch && (
+              <Pressable
+                onPress={onSaveBatch}
+                disabled={isSavingBatch || isCapturing}
+                style={({ pressed }) => [
+                  styles.saveBatchButton,
+                  (isSavingBatch || isCapturing) && styles.disabledControl,
+                  pressed && !isSavingBatch && styles.buttonPressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Salvar fotos capturadas"
+              >
+                {isSavingBatch ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <>
+                    <AppIcon name="checkmark" size={14} color="#ffffff" />
+                    <Text style={styles.saveBatchText}>{resolvedSaveLabel}</Text>
+                  </>
+                )}
+              </Pressable>
+            )}
+          </View>
+        )}
+
+        {/* Seletor de Zoom em Scroll */}
+        <View style={styles.zoomDialSection}>
+          <Pressable
+            onPress={() => handleJumpToZoom(0)}
+            disabled={zoom <= 0.005 || isCapturing}
+            style={({ pressed }) => [
+              styles.zoomReadoutPill,
+              zoom > 0.005 && styles.zoomReadoutPillActive,
+              pressed && styles.buttonPressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={`Zoom atual ${zoomDisplayLabel}. Toque para redefinir para 1x`}
+          >
+            <Text style={styles.zoomReadoutText}>{zoomDisplayLabel}</Text>
+          </Pressable>
+
+          <View style={styles.zoomDialFrame}>
+            <ScrollView
+              ref={zoomScrollRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              bounces={false}
+              overScrollMode="never"
+              decelerationRate="fast"
+              snapToInterval={ZOOM_TICK_SPACING}
+              snapToAlignment="start"
+              scrollEventThrottle={16}
+              onScroll={handleZoomScroll}
+              contentContainerStyle={styles.zoomDialTrack}
+            >
+              <View style={styles.zoomTicksRow}>
+                {ZOOM_TICKS.map((step) => {
+                  const isMajor = step % 10 === 0;
+                  const isHalf = !isMajor && step % 5 === 0;
+
+                  return (
+                    <View key={step} style={styles.zoomTickSlot}>
+                      <View
+                        style={[
+                          styles.zoomTickBar,
+                          isMajor && styles.zoomTickBarMajor,
+                          isHalf && styles.zoomTickBarHalf,
+                        ]}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+
+              {ZOOM_MAJOR_MARKS.map((step) => {
+                const label = `${1 + step / 10}x`;
+                const centerX =
+                  ZOOM_DIAL_SIDE_PADDING + step * ZOOM_TICK_SPACING + ZOOM_TICK_SPACING / 2;
+
+                return (
+                  <Pressable
+                    key={step}
+                    onPress={() => handleJumpToZoom(step / ZOOM_STEPS)}
+                    disabled={isCapturing}
+                    hitSlop={6}
+                    style={[styles.zoomMajorLabelButton, { left: centerX - 16 }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Ajustar zoom para ${label}`}
+                  >
+                    <Text style={styles.zoomTickLabel}>{label}</Text>
                   </Pressable>
                 );
               })}
             </ScrollView>
-          </View>
-        </View>
-      </View>
 
-      {/* Painel Inferior de Controles */}
-      <View
-        style={[
-          styles.bottomDeck,
-          inTabScreen && styles.bottomDeckTab,
-          { paddingBottom: resolvedBottomPadding },
-        ]}
-      >
-        {/* Bandeja compacta de fotos em lote */}
-        {hasBatchPhotos && capturedPhotos && (
-          <View style={styles.batchTray}>
-            <View style={styles.batchTrayRow}>
-              <ScrollView
-                ref={batchScrollRef}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.batchThumbTrack}
-                onContentSizeChange={() => batchScrollRef.current?.scrollToEnd({ animated: true })}
-              >
-                {capturedPhotos.map((item, index) => (
-                  <View key={item.id} style={styles.batchThumbWrapper}>
-                    <Pressable
-                      onPress={() => onReviewPhotos?.(index)}
-                      disabled={isSavingBatch}
-                      style={({ pressed }) => [
-                        styles.batchThumbCard,
-                        inTabScreen && styles.batchThumbCardCompact,
-                        pressed && styles.buttonPressed,
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Visualizar foto ${index + 1}`}
-                    >
-                      <Image
-                        source={{ uri: item.tempUri }}
-                        style={styles.batchThumbImage}
-                        contentFit="cover"
-                      />
-                    </Pressable>
-
-                    {onRemovePhoto && (
-                      <Pressable
-                        onPress={() => onRemovePhoto(item.id)}
-                        disabled={isSavingBatch}
-                        hitSlop={6}
-                        style={({ pressed }) => [
-                          styles.batchRemoveButton,
-                          pressed && styles.buttonPressed,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remover foto ${index + 1}`}
-                      >
-                        <AppIcon name="xmark" size={10} color="#ffffff" />
-                      </Pressable>
-                    )}
-                  </View>
-                ))}
-              </ScrollView>
-
-              {onSaveBatch && (
-                <Pressable
-                  onPress={onSaveBatch}
-                  disabled={isSavingBatch || isCapturing}
-                  style={({ pressed }) => [
-                    styles.saveBatchButton,
-                    (isSavingBatch || isCapturing) && styles.disabledControl,
-                    pressed && !isSavingBatch && styles.buttonPressed,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Salvar fotos capturadas"
-                >
-                  {isSavingBatch ? (
-                    <ActivityIndicator size="small" color="#ffffff" />
-                  ) : (
-                    <>
-                      <AppIcon name="checkmark" size={14} color="#ffffff" />
-                      <Text style={styles.saveBatchText}>{resolvedSaveLabel}</Text>
-                    </>
-                  )}
-                </Pressable>
-              )}
-            </View>
-          </View>
-        )}
-
-        {/* Controle de Zoom Deslizante + Ajuste Fino */}
-        <View style={styles.zoomBarRow}>
-          <Pressable
-            onPress={() => handleStepZoom(-0.1)}
-            disabled={zoom <= 0 || isCapturing}
-            style={({ pressed }) => [
-              styles.zoomStepButton,
-              zoom <= 0 && styles.zoomStepDisabled,
-              pressed && styles.surfacePressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Diminuir zoom"
-          >
-            <AppIcon name="minus" size={14} color={AppPalette.primary} />
-          </Pressable>
-
-          <GestureDetector gesture={zoomSliderGesture}>
-            <View
-              style={styles.zoomSliderHitArea}
-              onLayout={handleSliderLayout}
-              accessibilityRole="adjustable"
-              accessibilityLabel={`Zoom da câmera: ${zoomDisplayLabel}`}
-            >
-              <View style={styles.zoomSliderTrack}>
-                <View style={[styles.zoomSliderFill, { width: zoomPercent }]} />
-              </View>
-              <View style={[styles.zoomSliderThumb, { left: zoomPercent }]} />
-            </View>
-          </GestureDetector>
-
-          <Pressable
-            onPress={() => handleStepZoom(0.1)}
-            disabled={zoom >= 1 || isCapturing}
-            style={({ pressed }) => [
-              styles.zoomStepButton,
-              zoom >= 1 && styles.zoomStepDisabled,
-              pressed && styles.surfacePressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Aumentar zoom"
-          >
-            <AppIcon name="plus" size={14} color={AppPalette.primary} />
-          </Pressable>
-
-          <View style={styles.zoomValueChip}>
-            <Text style={styles.zoomValueText}>{zoomDisplayLabel}</Text>
+            {/* Indicador central fixo */}
+            <View pointerEvents="none" style={styles.zoomCenterNeedle} />
           </View>
         </View>
 
@@ -1165,7 +875,10 @@ export function ClinicalCamera({
               <Pressable
                 onPress={() => onReviewPhotos(batchCount - 1)}
                 disabled={isSavingBatch}
-                style={({ pressed }) => [styles.batchStackButton, pressed && styles.buttonPressed]}
+                style={({ pressed }) => [
+                  styles.batchStackButton,
+                  pressed && styles.buttonPressed,
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel={`Revisar ${batchCount} fotos capturadas`}
               >
@@ -1178,20 +891,7 @@ export function ClinicalCamera({
                   <Text style={styles.batchStackBadgeText}>{batchCount}</Text>
                 </View>
               </Pressable>
-            ) : (
-              <Pressable
-                onPress={() => setIsCameraPickerVisible(true)}
-                disabled={isCapturing}
-                style={({ pressed }) => [
-                  styles.secondaryCircleButton,
-                  pressed && styles.surfacePressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Escolher câmera ou lente"
-              >
-                <AppIcon name="camera.aperture" size={21} color={AppPalette.primary} />
-              </Pressable>
-            )}
+            ) : null}
           </View>
 
           <Pressable
@@ -1201,22 +901,12 @@ export function ClinicalCamera({
             accessibilityLabel="Capturar foto clínica"
             style={({ pressed }) => [
               styles.shutterOuterRing,
-              inTabScreen && styles.shutterOuterRingCompact,
               (!isCameraReady || isCapturing || isSavingBatch) && styles.disabledControl,
               pressed && styles.shutterPressed,
             ]}
           >
-            <View
-              style={[
-                styles.shutterInnerCircle,
-                inTabScreen && styles.shutterInnerCircleCompact,
-              ]}
-            >
-              {isCapturing ? (
-                <ActivityIndicator size="small" color="#ffffff" />
-              ) : (
-                <AppIcon name="camera.fill" size={inTabScreen ? 22 : 24} color="#ffffff" />
-              )}
+            <View style={styles.shutterInnerCircle}>
+              {isCapturing && <ActivityIndicator size="small" color={AppPalette.primary} />}
             </View>
           </Pressable>
 
@@ -1225,8 +915,8 @@ export function ClinicalCamera({
               onPress={handleToggleFacing}
               disabled={isCapturing}
               style={({ pressed }) => [
-                styles.secondaryCircleButton,
-                pressed && styles.surfacePressed,
+                styles.flipCameraButton,
+                pressed && styles.buttonPressed,
               ]}
               accessibilityRole="button"
               accessibilityLabel="Alternar câmera traseira e frontal"
@@ -1234,194 +924,12 @@ export function ClinicalCamera({
               <AppIcon
                 name="arrow.triangle.2.circlepath.camera.fill"
                 size={22}
-                color={AppPalette.primary}
+                color="#ffffff"
               />
             </Pressable>
           </View>
         </View>
       </View>
-
-      {/* Modal de Escolha de Câmera e Lentes do Dispositivo */}
-      <Modal
-        visible={isCameraPickerVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsCameraPickerVisible(false)}
-      >
-        <Pressable
-          style={styles.pickerBackdrop}
-          onPress={() => setIsCameraPickerVisible(false)}
-        >
-          <Pressable
-            style={[
-              styles.pickerSheet,
-              { paddingBottom: Math.max(insets.bottom, 18) + 8 },
-            ]}
-            onPress={() => undefined}
-          >
-            <View style={styles.pickerHandle} />
-
-            <View style={styles.pickerHeader}>
-              <View>
-                <Text style={styles.pickerTitle}>Escolher câmera</Text>
-                <Text style={styles.pickerSubtitle}>
-                  Selecione a câmera e lente do dispositivo
-                </Text>
-              </View>
-              <Pressable
-                onPress={() => setIsCameraPickerVisible(false)}
-                style={({ pressed }) => [styles.topIconButton, pressed && styles.buttonPressed]}
-                accessibilityRole="button"
-                accessibilityLabel="Fechar seletor de câmera"
-              >
-                <AppIcon name="xmark" size={17} color={AppPalette.primary} />
-              </Pressable>
-            </View>
-
-            {/* Seleção Traseira / Frontal */}
-            <View style={styles.facingCardsRow}>
-              <Pressable
-                onPress={() => {
-                  switchCameraDevice('back');
-                  if (Platform.OS !== 'ios') {
-                    setIsCameraPickerVisible(false);
-                  }
-                }}
-                style={({ pressed }) => [
-                  styles.facingCard,
-                  facing === 'back' && styles.facingCardActive,
-                  pressed && styles.buttonPressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Selecionar câmera traseira"
-              >
-                <View
-                  style={[
-                    styles.facingCardIcon,
-                    facing === 'back' && styles.facingCardIconActive,
-                  ]}
-                >
-                  <AppIcon
-                    name="camera.fill"
-                    size={20}
-                    color={facing === 'back' ? '#ffffff' : AppPalette.primary}
-                  />
-                </View>
-                <Text
-                  style={[
-                    styles.facingCardTitle,
-                    facing === 'back' && styles.facingCardTitleActive,
-                  ]}
-                >
-                  Traseira
-                </Text>
-                <Text style={styles.facingCardDesc}>Principal • Lesões</Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  switchCameraDevice('front');
-                  if (Platform.OS !== 'ios') {
-                    setIsCameraPickerVisible(false);
-                  }
-                }}
-                style={({ pressed }) => [
-                  styles.facingCard,
-                  facing === 'front' && styles.facingCardActive,
-                  pressed && styles.buttonPressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Selecionar câmera frontal"
-              >
-                <View
-                  style={[
-                    styles.facingCardIcon,
-                    facing === 'front' && styles.facingCardIconActive,
-                  ]}
-                >
-                  <AppIcon
-                    name="person"
-                    size={20}
-                    color={facing === 'front' ? '#ffffff' : AppPalette.primary}
-                  />
-                </View>
-                <Text
-                  style={[
-                    styles.facingCardTitle,
-                    facing === 'front' && styles.facingCardTitleActive,
-                  ]}
-                >
-                  Frontal
-                </Text>
-                <Text style={styles.facingCardDesc}>Câmera de selfie</Text>
-              </Pressable>
-            </View>
-
-            {/* Lentes Físicas / Virtuais disponíveis (iOS) */}
-            {Platform.OS === 'ios' && pickerLenses.length > 0 ? (
-              <View style={styles.lensListSection}>
-                <Text style={styles.lensListLabel}>
-                  Lentes disponíveis ({facing === 'back' ? 'Traseira' : 'Frontal'})
-                </Text>
-                <ScrollView
-                  style={styles.lensListScroll}
-                  contentContainerStyle={styles.lensListContent}
-                  showsVerticalScrollIndicator={false}
-                >
-                  {pickerLenses.map((lens) => {
-                    const info = getLensFriendlyInfo(lens);
-                    const isSelected = selectedLens === lens.deviceType;
-                    return (
-                      <Pressable
-                        key={lens.deviceType}
-                        onPress={() => {
-                          switchCameraDevice(facing, lens.deviceType);
-                          setIsCameraPickerVisible(false);
-                        }}
-                        style={({ pressed }) => [
-                          styles.lensOptionRow,
-                          isSelected && styles.lensOptionRowActive,
-                          pressed && styles.buttonPressed,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Selecionar lente ${info.title}`}
-                      >
-                        <View style={styles.lensOptionTextWrap}>
-                          <Text
-                            style={[
-                              styles.lensOptionTitle,
-                              isSelected && styles.lensOptionTitleActive,
-                            ]}
-                          >
-                            {info.title}
-                          </Text>
-                          <Text style={styles.lensOptionSubtitle} numberOfLines={1}>
-                            {info.subtitle}
-                          </Text>
-                        </View>
-
-                        {isSelected && (
-                          <View style={styles.lensSelectedBadge}>
-                            <AppIcon name="checkmark" size={14} color="#ffffff" />
-                          </View>
-                        )}
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-            ) : (
-              <View style={styles.deviceHintBox}>
-                <AppIcon name="info.circle" size={16} color={AppPalette.primary} />
-                <Text style={styles.deviceHintText}>
-                  Use o controle deslizante ou o gesto de pinça no visor para ajustar o zoom entre
-                  1x e 5x.
-                </Text>
-              </View>
-            )}
-          </Pressable>
-        </Pressable>
-      </Modal>
     </View>
   );
 }
@@ -1429,8 +937,14 @@ export function ClinicalCamera({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: AppPalette.background,
+    backgroundColor: '#000000',
   },
+  cameraStage: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#000000',
+  },
+
+  /* Carregamento */
   loadingContainer: {
     flex: 1,
     backgroundColor: AppPalette.background,
@@ -1452,113 +966,20 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 
-  /* Barra Superior */
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    gap: 8,
-    backgroundColor: AppPalette.background,
-  },
-  topLeftGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexShrink: 1,
-  },
-  topRightControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  cameraSelectorPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 38,
-    paddingHorizontal: 12,
-    borderRadius: 19,
-    backgroundColor: AppPalette.secondary,
-    borderWidth: 1,
-    borderColor: AppPalette.surfaceSelected,
-    maxWidth: 195,
-  },
-  cameraSelectorText: {
-    color: AppPalette.text,
-    fontSize: 13,
-    fontWeight: '700',
-    flexShrink: 1,
-  },
-  topIconButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: AppPalette.secondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: AppPalette.surfaceSelected,
-  },
-  topPillButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    height: 38,
-    paddingHorizontal: 12,
-    borderRadius: 19,
-    backgroundColor: AppPalette.secondary,
-    borderWidth: 1,
-    borderColor: AppPalette.surfaceSelected,
-  },
-  topPillButtonText: {
-    color: AppPalette.text,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  topControlActive: {
-    backgroundColor: AppPalette.primary,
-    borderColor: AppPalette.primary,
-  },
-  topControlActiveText: {
-    color: '#ffffff',
-  },
-
-  /* Visor da Câmera */
-  viewfinderOuter: {
-    flex: 1,
-    marginHorizontal: 12,
-    borderRadius: 24,
-    overflow: 'hidden',
-    backgroundColor: VIEWFINDER_BG,
-    borderWidth: 1.5,
-    borderColor: AppPalette.surfaceSelected,
-  },
-  viewfinderOuterTab: {
-    marginHorizontal: 10,
-    borderRadius: 22,
-  },
-  cameraStage: {
-    flex: 1,
-    backgroundColor: VIEWFINDER_BG,
-  },
-  camera: {
-    flex: 1,
-  },
-
+  /* Grade e Foco */
   gridLineHorizontal: {
     position: 'absolute',
     left: 0,
     right: 0,
     height: StyleSheet.hairlineWidth * 2,
-    backgroundColor: 'rgba(211, 231, 231, 0.34)',
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
   },
   gridLineVertical: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     width: StyleSheet.hairlineWidth * 2,
-    backgroundColor: 'rgba(211, 231, 231, 0.34)',
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
   },
   centerCrosshair: {
     position: 'absolute',
@@ -1576,17 +997,15 @@ const styles = StyleSheet.create({
     width: 16,
     height: 1.5,
     borderRadius: 1,
-    backgroundColor: 'rgba(211, 231, 231, 0.65)',
+    backgroundColor: 'rgba(255, 255, 255, 0.65)',
   },
   centerCrosshairV: {
     position: 'absolute',
     width: 1.5,
     height: 16,
     borderRadius: 1,
-    backgroundColor: 'rgba(211, 231, 231, 0.65)',
+    backgroundColor: 'rgba(255, 255, 255, 0.65)',
   },
-
-  /* Retículo de Toque para Focar */
   focusReticle: {
     position: 'absolute',
     width: FOCUS_RETICLE_SIZE,
@@ -1596,209 +1015,147 @@ const styles = StyleSheet.create({
   },
   focusCorner: {
     position: 'absolute',
-    width: 16,
-    height: 16,
+    width: 15,
+    height: 15,
     borderColor: '#ffffff',
   },
   focusCornerTL: {
     top: 0,
     left: 0,
-    borderTopWidth: 2.5,
-    borderLeftWidth: 2.5,
+    borderTopWidth: 2,
+    borderLeftWidth: 2,
     borderTopLeftRadius: 6,
   },
   focusCornerTR: {
     top: 0,
     right: 0,
-    borderTopWidth: 2.5,
-    borderRightWidth: 2.5,
+    borderTopWidth: 2,
+    borderRightWidth: 2,
     borderTopRightRadius: 6,
   },
   focusCornerBL: {
     bottom: 0,
     left: 0,
-    borderBottomWidth: 2.5,
-    borderLeftWidth: 2.5,
+    borderBottomWidth: 2,
+    borderLeftWidth: 2,
     borderBottomLeftRadius: 6,
   },
   focusCornerBR: {
     bottom: 0,
     right: 0,
-    borderBottomWidth: 2.5,
-    borderRightWidth: 2.5,
+    borderBottomWidth: 2,
+    borderRightWidth: 2,
     borderBottomRightRadius: 6,
   },
   focusCenterDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
-    backgroundColor: AppPalette.secondary,
-    borderWidth: 1.5,
-    borderColor: '#ffffff',
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#ffffff',
   },
   focusCenterDotLocked: {
-    backgroundColor: AppPalette.primary,
-    borderColor: '#ffffff',
+    backgroundColor: AppPalette.secondary,
   },
 
-  /* HUD Flutuante no Visor */
-  viewfinderTopHud: {
+  /* Overlay Superior */
+  topScrim: {
     position: 'absolute',
-    top: 12,
-    left: 12,
-    right: 12,
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  topOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    paddingHorizontal: 16,
+    gap: 10,
   },
-  captionHudPill: {
+  topLeftGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 14,
-    backgroundColor: VIEWFINDER_OVERLAY_SOFT,
-    maxWidth: '68%',
+    gap: 10,
+    flexShrink: 1,
   },
-  captionHudText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  zoomHudPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 14,
-    backgroundColor: VIEWFINDER_OVERLAY_SOFT,
-  },
-  zoomHudText: {
-    color: AppPalette.secondary,
-    fontSize: 12,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  focusStatusPill: {
+  topRightGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 14,
-    backgroundColor: 'rgba(3, 98, 89, 0.9)',
+    gap: 10,
   },
-  focusStatusText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-
-  viewfinderBottomHud: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    bottom: 12,
-    alignItems: 'center',
-    gap: 8,
-  },
-  focusHintPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    backgroundColor: VIEWFINDER_OVERLAY_SOFT,
-  },
-  focusHintText: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  lensPillTrack: {
-    backgroundColor: VIEWFINDER_OVERLAY,
+  overlayIconButton: {
+    width: 40,
+    height: 40,
     borderRadius: 20,
-    padding: 3,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(211, 231, 231, 0.25)',
-    maxWidth: '100%',
-  },
-  lensPillContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  lensChip: {
-    minWidth: 38,
-    height: 30,
-    paddingHorizontal: 10,
-    borderRadius: 15,
+    backgroundColor: 'rgba(0, 0, 0, 0.38)',
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
-  lensChipActive: {
+  overlayIconButtonActive: {
     backgroundColor: AppPalette.primary,
+    borderColor: AppPalette.primary,
   },
-  lensChipText: {
-    color: 'rgba(242, 247, 246, 0.88)',
-    fontSize: 12,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
+  captionPill: {
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 18,
+    backgroundColor: 'rgba(0, 0, 0, 0.38)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    maxWidth: 210,
   },
-  lensChipTextActive: {
+  captionText: {
     color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '600',
   },
 
-  /* Painel Inferior */
-  bottomDeck: {
-    paddingTop: 12,
-    paddingHorizontal: 16,
-    backgroundColor: AppPalette.background,
-    gap: 12,
+  /* Overlay Inferior */
+  bottomScrim: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
   },
-  bottomDeckTab: {
-    paddingTop: 10,
-    gap: 9,
+  bottomOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 20,
+    gap: 14,
   },
 
   /* Bandeja de Captura em Lote */
   batchTray: {
-    backgroundColor: AppPalette.secondary,
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderWidth: 1,
-    borderColor: AppPalette.surfaceSelected,
-  },
-  batchTrayRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
+    backgroundColor: 'rgba(10, 20, 19, 0.66)',
+    borderRadius: 18,
+    padding: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   batchThumbTrack: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingTop: 4,
-    paddingRight: 6,
-  },
-  batchThumbWrapper: {
-    position: 'relative',
   },
   batchThumbCard: {
-    width: 44,
-    height: 44,
+    position: 'relative',
+    width: 46,
+    height: 46,
     borderRadius: 10,
     overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: AppPalette.primary,
-    backgroundColor: VIEWFINDER_BG,
-  },
-  batchThumbCardCompact: {
-    width: 38,
-    height: 38,
-    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    backgroundColor: '#111111',
   },
   batchThumbImage: {
     width: '100%',
@@ -1806,24 +1163,23 @@ const styles = StyleSheet.create({
   },
   batchRemoveButton: {
     position: 'absolute',
-    top: -5,
-    right: -5,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#d93838',
+    top: 0,
+    right: 0,
+    width: 20,
+    height: 20,
+    borderBottomLeftRadius: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.64)',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: AppPalette.secondary,
   },
   saveBatchButton: {
+    height: 46,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
     paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 16,
+    borderRadius: 10,
     backgroundColor: AppPalette.primary,
   },
   saveBatchText: {
@@ -1832,71 +1188,95 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  /* Barra Deslizante de Zoom */
-  zoomBarRow: {
-    flexDirection: 'row',
+  /* Seletor de Zoom em Scroll */
+  zoomDialSection: {
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
-  zoomStepButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: AppPalette.secondary,
-    borderWidth: 1,
-    borderColor: AppPalette.surfaceSelected,
-    alignItems: 'center',
-    justifyContent: 'center',
+  zoomReadoutPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0, 0, 0, 0.48)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
   },
-  zoomStepDisabled: {
-    opacity: 0.4,
-  },
-  zoomSliderHitArea: {
-    flex: 1,
-    height: 32,
-    marginHorizontal: 6,
-    justifyContent: 'center',
-  },
-  zoomSliderTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: AppPalette.secondary,
-    overflow: 'hidden',
-  },
-  zoomSliderFill: {
-    height: '100%',
-    borderRadius: 3,
+  zoomReadoutPillActive: {
     backgroundColor: AppPalette.primary,
+    borderColor: AppPalette.primary,
   },
-  zoomSliderThumb: {
-    position: 'absolute',
-    width: 20,
-    height: 20,
-    marginLeft: -10,
-    borderRadius: 10,
-    backgroundColor: AppPalette.primary,
-    borderWidth: 2.5,
-    borderColor: '#ffffff',
-    shadowColor: '#036259',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
-    elevation: 3,
-  },
-  zoomValueChip: {
-    minWidth: 46,
-    height: 28,
-    paddingHorizontal: 8,
-    borderRadius: 14,
-    backgroundColor: AppPalette.secondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  zoomValueText: {
-    color: AppPalette.text,
+  zoomReadoutText: {
+    color: '#ffffff',
     fontSize: 12,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
+  },
+  zoomDialFrame: {
+    width: ZOOM_DIAL_WIDTH,
+    height: 44,
+    borderRadius: 18,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(0, 0, 0, 0.42)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    justifyContent: 'center',
+  },
+  zoomDialTrack: {
+    paddingHorizontal: ZOOM_DIAL_SIDE_PADDING,
+    height: 44,
+    justifyContent: 'flex-start',
+    paddingTop: 8,
+  },
+  zoomTicksRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    height: 16,
+  },
+  zoomTickSlot: {
+    width: ZOOM_TICK_SPACING,
+    height: 16,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  zoomTickBar: {
+    width: 1,
+    height: 7,
+    borderRadius: 0.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.36)',
+  },
+  zoomTickBarHalf: {
+    width: 1.5,
+    height: 11,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.65)',
+  },
+  zoomTickBarMajor: {
+    width: 2,
+    height: 15,
+    borderRadius: 1,
+    backgroundColor: '#ffffff',
+  },
+  zoomMajorLabelButton: {
+    position: 'absolute',
+    bottom: 4,
+    width: 32,
+    alignItems: 'center',
+  },
+  zoomTickLabel: {
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontSize: 10,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    textAlign: 'center',
+  },
+  zoomCenterNeedle: {
+    position: 'absolute',
+    left: ZOOM_DIAL_WIDTH / 2 - 1.25,
+    top: 6,
+    width: 2.5,
+    height: 20,
+    borderRadius: 1.25,
+    backgroundColor: AppPalette.secondary,
   },
 
   /* Linha de Disparo */
@@ -1907,51 +1287,40 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   sideControlSlot: {
-    width: 58,
+    width: 56,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryCircleButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: AppPalette.secondary,
-    borderWidth: 1,
-    borderColor: AppPalette.surfaceSelected,
+  flipCameraButton: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(0, 0, 0, 0.42)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   shutterOuterRing: {
-    width: 74,
-    height: 74,
-    borderRadius: 37,
+    width: 76,
+    height: 76,
+    borderRadius: 38,
     borderWidth: 3.5,
-    borderColor: AppPalette.primary,
+    borderColor: '#ffffff',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: AppPalette.background,
-  },
-  shutterOuterRingCompact: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
   },
   shutterInnerCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: AppPalette.primary,
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    backgroundColor: '#ffffff',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  shutterInnerCircleCompact: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-  },
   shutterPressed: {
-    transform: [{ scale: 0.93 }],
-    opacity: 0.92,
+    transform: [{ scale: 0.92 }],
+    opacity: 0.9,
   },
   disabledControl: {
     opacity: 0.5,
@@ -1962,8 +1331,8 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     overflow: 'visible',
     borderWidth: 2,
-    borderColor: AppPalette.primary,
-    backgroundColor: VIEWFINDER_BG,
+    borderColor: '#ffffff',
+    backgroundColor: '#111111',
   },
   batchStackImage: {
     width: '100%',
@@ -1982,165 +1351,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: AppPalette.background,
+    borderColor: '#000000',
   },
   batchStackBadgeText: {
     color: '#ffffff',
     fontSize: 11,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
-  },
-
-  /* Modal Seletor de Câmera */
-  pickerBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(6, 26, 24, 0.48)',
-    justifyContent: 'flex-end',
-  },
-  pickerSheet: {
-    backgroundColor: AppPalette.background,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    gap: 16,
-    borderTopWidth: 1,
-    borderColor: AppPalette.surfaceSelected,
-  },
-  pickerHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: AppPalette.surfaceSelected,
-    alignSelf: 'center',
-  },
-  pickerHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  pickerTitle: {
-    color: AppPalette.text,
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  pickerSubtitle: {
-    color: AppPalette.textSecondary,
-    fontSize: 13,
-    marginTop: 2,
-  },
-  facingCardsRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  facingCard: {
-    flex: 1,
-    backgroundColor: AppPalette.secondary,
-    borderRadius: 18,
-    padding: 14,
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1.5,
-    borderColor: AppPalette.surfaceSelected,
-  },
-  facingCardActive: {
-    borderColor: AppPalette.primary,
-    backgroundColor: AppPalette.surfaceSelected,
-  },
-  facingCardIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: AppPalette.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  facingCardIconActive: {
-    backgroundColor: AppPalette.primary,
-  },
-  facingCardTitle: {
-    color: AppPalette.text,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  facingCardTitleActive: {
-    color: AppPalette.primary,
-  },
-  facingCardDesc: {
-    color: AppPalette.textSecondary,
-    fontSize: 12,
-  },
-  lensListSection: {
-    gap: 8,
-  },
-  lensListLabel: {
-    color: AppPalette.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  lensListScroll: {
-    maxHeight: 220,
-  },
-  lensListContent: {
-    gap: 8,
-  },
-  lensOptionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 16,
-    backgroundColor: AppPalette.secondary,
-    borderWidth: 1,
-    borderColor: AppPalette.surfaceSelected,
-  },
-  lensOptionRowActive: {
-    borderColor: AppPalette.primary,
-    backgroundColor: AppPalette.surfaceSelected,
-  },
-  lensOptionTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  lensOptionTitle: {
-    color: AppPalette.text,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  lensOptionTitleActive: {
-    color: AppPalette.primary,
-  },
-  lensOptionSubtitle: {
-    color: AppPalette.textSecondary,
-    fontSize: 12,
-  },
-  lensSelectedBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: AppPalette.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deviceHintBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: AppPalette.secondary,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  deviceHintText: {
-    flex: 1,
-    color: AppPalette.textSecondary,
-    fontSize: 12,
-    lineHeight: 17,
   },
 
   /* Permissão */
@@ -2152,6 +1369,16 @@ const styles = StyleSheet.create({
   permissionHeader: {
     flexDirection: 'row',
     justifyContent: 'flex-start',
+  },
+  permissionCloseButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: AppPalette.secondary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: AppPalette.surfaceSelected,
   },
   permissionBody: {
     flex: 1,
@@ -2196,9 +1423,6 @@ const styles = StyleSheet.create({
   },
 
   buttonPressed: {
-    opacity: 0.75,
-  },
-  surfacePressed: {
-    backgroundColor: AppPalette.surfaceSelected,
+    opacity: 0.72,
   },
 });
