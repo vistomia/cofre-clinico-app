@@ -171,7 +171,12 @@ export default function HomeScreen() {
     const isFirst = index === 0;
     const isLast = index === total - 1 && !hasFooterToggle;
     const radiusStyle = getSegmentedRadius(isFirst, isLast);
-    const formattedTimes = item.sessionTimes.slice(0, 3).map(formatTime).join(' • ');
+    const firstTime = formatTime(item.firstAt);
+    const lastTime = formatTime(item.latestAt);
+    const formattedTimeRange =
+      firstTime === lastTime ? firstTime : `${firstTime} - ${lastTime}`;
+    const albumsListLabel =
+      item.albumNamesToday.length > 0 ? item.albumNamesToday.join(', ') : item.lastAlbumName;
 
     return (
       <View key={item.patientId} style={!isLast && styles.segmentedGap}>
@@ -220,7 +225,7 @@ export default function HomeScreen() {
               <View style={[styles.timePill, { backgroundColor: `${theme.primary}18` }]}>
                 <AppIcon name="clock" size={11} color={theme.primary} />
                 <ThemedText style={[styles.timePillText, { color: theme.primary }]}>
-                  {formattedTimes}
+                  {formattedTimeRange}
                 </ThemedText>
               </View>
             </View>
@@ -236,12 +241,9 @@ export default function HomeScreen() {
             )}
 
             <ThemedText type="small" style={styles.cardMeta} numberOfLines={1}>
-              {item.lastAlbumName} • {item.photoCountToday}{' '}
-              {item.photoCountToday === 1 ? 'foto hoje' : 'fotos hoje'}
+              {albumsListLabel}
             </ThemedText>
           </View>
-
-          <AppIcon name="chevron.right" size={16} color={theme.primary} />
         </Pressable>
       </View>
     );
@@ -373,9 +375,6 @@ export default function HomeScreen() {
           </View>
           <View style={styles.startSessionTextWrap}>
             <ThemedText style={styles.startSessionTitle}>Iniciar nova sessão</ThemedText>
-            <ThemedText style={styles.startSessionSubtitle}>
-              Abrir câmera clínica para registro seguro
-            </ThemedText>
           </View>
           <AppIcon name="chevron.right" size={20} color="#ffffff" />
         </Pressable>
@@ -655,10 +654,6 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '700',
   },
-  startSessionSubtitle: {
-    color: 'rgba(255, 255, 255, 0.85)',
-    fontSize: 12,
-  },
 
   /* Ações rápidas */
   quickActionsRow: {
@@ -758,7 +753,7 @@ const styles = StyleSheet.create({
   },
   todayInfo: {
     flex: 1,
-    gap: 2,
+    gap: 0,
   },
   todayTopRow: {
     flexDirection: 'row',
@@ -775,6 +770,7 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     fontSize: 15,
+    lineHeight: 19,
     flexShrink: 1,
   },
   recordInline: {
@@ -798,9 +794,11 @@ const styles = StyleSheet.create({
   },
   cardSubtitle: {
     fontSize: 12,
+    lineHeight: 16,
   },
   cardMeta: {
     fontSize: 12,
+    lineHeight: 16,
     opacity: 0.72,
   },
   expandListButton: {
@@ -873,7 +871,7 @@ const styles = StyleSheet.create({
   },
   sessionInfo: {
     flex: 1,
-    gap: 2,
+    gap: 0,
   },
   sessionDestinationRow: {
     flexDirection: 'row',

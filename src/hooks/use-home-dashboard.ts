@@ -39,8 +39,10 @@ export interface TodayAttendedPatient {
   patientSector: string | null;
   lastAlbumId: number;
   lastAlbumName: string;
+  albumNamesToday: string[];
   photoCountToday: number;
   sessionTimes: Date[];
+  firstAt: Date;
   latestAt: Date;
 }
 
@@ -188,7 +190,7 @@ export function useHomeDashboard() {
         }
       }
 
-      // Pacientes atendidos hoje + horários das sessões
+      // Pacientes atendidos hoje + álbuns do dia + horário inicial e final
       const todayMap = new Map<number, TodayAttendedPatient>();
       let photosTodayCount = 0;
 
@@ -196,29 +198,44 @@ export function useHomeDashboard() {
         const createdAt = parseSqliteDate(row.photo_created_at);
         if (!isSameLocalDay(createdAt, now)) continue;
         photosTodayCount += 1;
+
+        const existing = todayMap.get(row.patient_id);
+        if (existing) {
+          existing.photoCountToday += 1;
+          if (!existing.albumNamesToday.includes(row.album_name)) {
+            existing.albumNamesToday.push(row.album_name);
+          }
+          if (createdAt.getTime() < existing.firstAt.getTime()) {
+            existing.firstAt = createdAt;
+          }
+          if (createdAt.getTime() > existing.latestAt.getTime()) {
+            existing.latestAt = createdAt;
+            existing.lastAlbumId = row.album_id;
+            existing.lastAlbumName = row.album_name;
+          }
+        } else {
+          todayMap.set(row.patient_id, {
+            patientId: row.patient_id,
+            patientName: row.patient_name,
+            patientRecord: row.patient_record,
+            patientAvatarUri: row.patient_avatar_uri,
+            patientSector: row.patient_sector,
+            lastAlbumId: row.album_id,
+            lastAlbumName: row.album_name,
+            albumNamesToday: [row.album_name],
+            photoCountToday: 1,
+            sessionTimes: [],
+            firstAt: createdAt,
+            latestAt: createdAt,
+          });
+        }
       }
 
       for (const session of sessions) {
         if (!isSameLocalDay(session.latestAt, now)) continue;
-
         const existing = todayMap.get(session.patientId);
         if (existing) {
-          existing.photoCountToday += session.photoCount;
           existing.sessionTimes.push(session.latestAt);
-        } else {
-          const matchingRow = recentRows.find((r) => r.patient_id === session.patientId);
-          todayMap.set(session.patientId, {
-            patientId: session.patientId,
-            patientName: session.patientName,
-            patientRecord: session.patientRecord,
-            patientAvatarUri: session.patientAvatarUri,
-            patientSector: matchingRow?.patient_sector ?? null,
-            lastAlbumId: session.albumId,
-            lastAlbumName: session.albumName,
-            photoCountToday: session.photoCount,
-            sessionTimes: [session.latestAt],
-            latestAt: session.latestAt,
-          });
         }
       }
 
