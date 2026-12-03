@@ -107,6 +107,34 @@ export async function salvarFotoAlbum(
   }
 }
 
+export async function salvarAvatarPaciente(
+  tempUri: string,
+  pacienteId?: number | string
+): Promise<string> {
+  try {
+    if (!FileSystem.documentDirectory) {
+      throw new Error('Diretório seguro do aplicativo indisponível.');
+    }
+
+    const pastaAvatares = `${FileSystem.documentDirectory}avatares/`;
+    await garantirDiretorio(pastaAvatares);
+
+    const prefixo = pacienteId !== undefined ? `avatar_${pacienteId}` : 'avatar';
+    const nomeArquivo = gerarNomeArquivoUnico(prefixo);
+    const caminhoFinal = `${pastaAvatares}${nomeArquivo}`;
+
+    await FileSystem.moveAsync({
+      from: tempUri,
+      to: caminhoFinal,
+    });
+
+    return caminhoFinal;
+  } catch (error) {
+    console.error('Erro ao salvar foto de perfil do paciente:', error);
+    throw error;
+  }
+}
+
 export async function obterTamanhoFoto(caminhoArquivo: string): Promise<number | null> {
   try {
     const info = await FileSystem.getInfoAsync(caminhoArquivo);

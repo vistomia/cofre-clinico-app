@@ -1,17 +1,21 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ClinicalCamera } from '@/components/clinical-camera';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -19,6 +23,7 @@ import { OutlinedTextField } from '@/components/ui/outlined-text-field';
 import { Spacing } from '@/constants/theme';
 import { usePatientRepository } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
+import { eliminarFoto, salvarAvatarPaciente } from '@/services/storage';
 
 function formatBirthDate(value: string): string {
   const digits = value.replace(/\D/g, '').slice(0, 8);
@@ -49,6 +54,32 @@ export default function NewPatientScreen() {
   const [consent, setConsent] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [avatarTempUri, setAvatarTempUri] = useState<string | null>(null);
+  const [isCameraVisible, setIsCameraVisible] = useState(false);
+
+  const avatarTempUriRef = useRef<string | null>(null);
+  const savedAvatarRef = useRef(false);
+
+  useEffect(() => {
+    avatarTempUriRef.current = avatarTempUri;
+  }, [avatarTempUri]);
+
+  useEffect(() => {
+    return () => {
+      if (!savedAvatarRef.current && avatarTempUriRef.current) {
+        void eliminarFoto(avatarTempUriRef.current).catch(() => undefined);
+      }
+    };
+  }, []);
+
+  const handleAvatarCaptured = useCallback((tempUri: string) => {
+    const previous = avatarTempUriRef.current;
+    setAvatarTempUri(tempUri);
+    setIsCameraVisible(false);
+    if (previous && previous !== tempUri) {
+      void eliminarFoto(previous).catch(() => undefined);
+    }
+  }, []);
 
   const isFormValid =
     name.trim().length > 0 && medicalRecord.trim().length > 0 && consent === true;
@@ -58,6 +89,12 @@ export default function NewPatientScreen() {
 
     try {
       setIsSaving(true);
+      let persistedAvatarUri: string | null = null;
+      if (avatarTempUri) {
+        persistedAvatarUri = await salvarAvatarPaciente(avatarTempUri);
+        savedAvatarRef.current = true;
+      }
+
       await patientRepository.create({
         name,
         medicalRecord,
@@ -65,6 +102,7 @@ export default function NewPatientScreen() {
         sector,
         diagnosis,
         notes,
+        avatarUri: persistedAvatarUri,
         consent,
         isFavorite,
       });
@@ -162,19 +200,38 @@ export default function NewPatientScreen() {
           {/* Avatar */}
           <View style={styles.avatarSection}>
             <Pressable
+              onPress={() => setIsCameraVisible(true)}
+              disabled={isSaving}
               style={({ pressed }) => [
                 styles.avatarCircle,
                 { backgroundColor: theme.secondary },
                 pressed && styles.pressed,
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Adicionar foto do contato"
+              accessibilityLabel={
+                avatarTempUri ? 'Alterar foto do contato' : 'Adicionar foto do contato'
+              }
             >
-              <AppIcon name="camera.fill" size={30} color={theme.primary} />
+              {avatarTempUri ? (
+                <Image
+                  source={{ uri: avatarTempUri }}
+                  style={styles.avatarImage}
+                  contentFit="cover"
+                />
+              ) : (
+                <AppIcon name="camera.fill" size={30} color={theme.primary} />
+              )}
             </Pressable>
-            <ThemedText type="small" style={[styles.avatarLabel, { color: theme.personName }]}>
-              Adicionar foto
-            </ThemedText>
+            <Pressable
+              onPress={() => setIsCameraVisible(true)}
+              disabled={isSaving}
+              hitSlop={8}
+              style={({ pressed }) => [pressed && styles.pressed]}
+            >
+              <ThemedText type="small" style={[styles.avatarLabel, { color: theme.personName }]}>
+                {avatarTempUri ? 'Alterar foto' : 'Adicionar foto'}
+              </ThemedText>
+            </Pressable>
           </View>
 
           {/* Campos limpos com rótulo flutuante na borda */}
@@ -287,6 +344,22 @@ export default function NewPatientScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Câmera para foto do contato */}
+      <Modal
+        visible={isCameraVisible}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setIsCameraVisible(false)}
+      >
+        <GestureHandlerRootView style={styles.flex}>
+          <ClinicalCamera
+            caption="Foto do contato"
+            onClose={() => setIsCameraVisible(false)}
+            onPhotoCaptured={handleAvatarCaptured}
+          />
+        </GestureHandlerRootView>
+      </Modal>
     </ThemedView>
   );
 }
@@ -360,6 +433,11 @@ const styles = StyleSheet.create({
     borderRadius: 42,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
   },
   avatarLabel: {
     fontSize: 14,

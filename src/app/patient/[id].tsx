@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import {
   ActivityIndicator,
   Alert,
@@ -13,8 +15,10 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ClinicalCamera } from '@/components/clinical-camera';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
@@ -26,7 +30,7 @@ import { useAlbumRepository } from '@/hooks/use-albums';
 import { usePatientRepository } from '@/hooks/use-patients';
 import { usePhotoRepository } from '@/hooks/use-photos';
 import { useTheme } from '@/hooks/use-theme';
-import { eliminarFoto } from '@/services/storage';
+import { eliminarFoto, salvarAvatarPaciente } from '@/services/storage';
 
 function formatBirthDate(value: string): string {
   const digits = value.replace(/\D/g, '').slice(0, 8);
@@ -139,6 +143,11 @@ export default function PatientDetailScreen() {
   const [editDiagnosis, setEditDiagnosis] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editConsent, setEditConsent] = useState(false);
+
+  // Foto de perfil do contato (visualização ampliada e câmera)
+  const [isAvatarPreviewVisible, setIsAvatarPreviewVisible] = useState(false);
+  const [isAvatarCameraVisible, setIsAvatarCameraVisible] = useState(false);
+  const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
 
   const loadPatientData = useCallback(async () => {
     if (!Number.isFinite(patientId)) {
@@ -347,6 +356,54 @@ export default function PatientDetailScreen() {
     router,
   ]);
 
+  const handleAvatarPress = useCallback(() => {
+    if (isDeletingPatient || isUpdatingAvatar) return;
+    if (patient?.avatarUri) {
+      setIsAvatarPreviewVisible(true);
+    } else {
+      setIsAvatarCameraVisible(true);
+    }
+  }, [isDeletingPatient, isUpdatingAvatar, patient?.avatarUri]);
+
+  const handleOpenChangeAvatarCamera = useCallback(() => {
+    setIsAvatarPreviewVisible(false);
+    setIsAvatarCameraVisible(true);
+  }, []);
+
+  const handleAvatarCaptured = useCallback(
+    async (tempUri: string) => {
+      if (!Number.isFinite(patientId)) return;
+
+      const previousAvatarUri = patient?.avatarUri ?? null;
+
+      try {
+        setIsUpdatingAvatar(true);
+        const savedAvatarUri = await salvarAvatarPaciente(tempUri, patientId);
+        const updated = await patientRepository.update(patientId, {
+          avatarUri: savedAvatarUri,
+        });
+
+        if (updated) {
+          setPatient(updated);
+        } else {
+          setPatient((current) => (current ? { ...current, avatarUri: savedAvatarUri } : current));
+        }
+
+        setIsAvatarCameraVisible(false);
+
+        if (previousAvatarUri && previousAvatarUri !== savedAvatarUri) {
+          void eliminarFoto(previousAvatarUri).catch(() => undefined);
+        }
+      } catch (error) {
+        console.error('Erro ao atualizar foto do contato:', error);
+        Alert.alert('Erro', 'Não foi possível salvar a foto do contato. Tente novamente.');
+      } finally {
+        setIsUpdatingAvatar(false);
+      }
+    },
+    [patient?.avatarUri, patientId, patientRepository]
+  );
+
   const handleRequestDeletePatient = useCallback(() => {
     Alert.alert(
       'Excluir contato',
@@ -438,7 +495,19 @@ export default function PatientDetailScreen() {
       >
         {/* Cabeçalho minimalista do contato */}
         <View style={styles.heroSection}>
-          <View style={[styles.avatarCircle, { backgroundColor: theme.secondary }]}>
+          <Pressable
+            onPress={handleAvatarPress}
+            disabled={isDeletingPatient || isUpdatingAvatar}
+            accessibilityRole="button"
+            accessibilityLabel={
+              patient?.avatarUri ? 'Visualizar foto do contato' : 'Adicionar foto do contato'
+            }
+            style={({ pressed }) => [
+              styles.avatarCircle,
+              { backgroundColor: theme.secondary },
+              pressed && styles.pressed,
+            ]}
+          >
             {patient?.avatarUri ? (
               <Image
                 source={{ uri: patient.avatarUri }}
@@ -450,7 +519,7 @@ export default function PatientDetailScreen() {
                 {displayName ? displayName.charAt(0).toUpperCase() : '?'}
               </ThemedText>
             )}
-          </View>
+          </Pressable>
 
           <ThemedText style={[styles.personName, { color: theme.personName }]}>
             {displayName}
@@ -794,6 +863,78 @@ export default function PatientDetailScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Modal: Visualização ampliada da foto de perfil */}
+      <Modal
+        visible={isAvatarPreviewVisible}
+        animationType="fade"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setIsAvatarPreviewVisible(false)}
+      >
+        <View style={styles.avatarPreviewContainer}>
+          <StatusBar style="light" />
+
+          {patient?.avatarUri && (
+            <Image
+              source={{ uri: patient.avatarUri }}
+              style={styles.avatarPreviewImage}
+              contentFit="contain"
+              transition={120}
+            />
+          )}
+
+          <LinearGradient
+            pointerEvents="none"
+            colors={['rgba(0, 0, 0, 0.65)', 'rgba(0, 0, 0, 0)']}
+            style={[styles.avatarPreviewScrim, { height: safeAreaInsets.top + 76 }]}
+          />
+
+          <View
+            pointerEvents="box-none"
+            style={[styles.avatarPreviewTopBar, { paddingTop: Math.max(safeAreaInsets.top, 12) + 8 }]}
+          >
+            <Pressable
+              onPress={() => setIsAvatarPreviewVisible(false)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Fechar visualização da foto"
+              style={({ pressed }) => [styles.avatarPreviewIconButton, pressed && styles.pressed]}
+            >
+              <AppIcon name="xmark" size={19} color="#ffffff" />
+            </Pressable>
+
+            <Pressable
+              onPress={handleOpenChangeAvatarCamera}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Alterar foto do contato"
+              style={({ pressed }) => [styles.avatarPreviewIconButton, pressed && styles.pressed]}
+            >
+              <AppIcon name="pencil" size={19} color="#ffffff" />
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal: Câmera para adicionar/alterar foto do contato */}
+      <Modal
+        visible={isAvatarCameraVisible}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => {
+          if (!isUpdatingAvatar) setIsAvatarCameraVisible(false);
+        }}
+      >
+        <GestureHandlerRootView style={styles.flex}>
+          <ClinicalCamera
+            caption={displayName || 'Foto do contato'}
+            onClose={() => {
+              if (!isUpdatingAvatar) setIsAvatarCameraVisible(false);
+            }}
+            onPhotoCaptured={handleAvatarCaptured}
+          />
+        </GestureHandlerRootView>
+      </Modal>
     </ThemedView>
   );
 }
@@ -1045,6 +1186,42 @@ const styles = StyleSheet.create({
   },
   createButtonText: {
     color: '#ffffff',
+  },
+  avatarPreviewContainer: {
+    flex: 1,
+    backgroundColor: '#000000',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  avatarPreviewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  avatarPreviewScrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  avatarPreviewTopBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+  },
+  avatarPreviewIconButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   disabledButton: {
     opacity: 0.42,
