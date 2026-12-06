@@ -12,6 +12,7 @@ export interface Patient {
   isFavorite: boolean;
   createdAt: string;
   updatedAt: string;
+  lastActivityAt: string;
 }
 
 export interface CreatePatientInput {
@@ -43,4 +44,7 @@ export interface PatientRow {
   is_favorite?: number;
   created_at: string;
   updated_at: string;
+  last_activity_at?: string | null;
 }
+
+export type PatientSortOrder = 'name' | 'recent';
