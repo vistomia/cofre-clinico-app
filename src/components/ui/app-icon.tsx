@@ -6,6 +6,7 @@ const ICON_MAP = {
   'arrow.counterclockwise': 'refresh',
   'arrow.down.doc': 'file_download',
   'arrow.left.arrow.right': 'swap_horiz',
+  'arrow.up.arrow.down': 'sort',
   'arrow.triangle.2.circlepath.camera.fill': 'cameraswitch',
   'arrow.up.left.and.arrow.down.right': 'open_in_full',
   aspectratio: 'aspect_ratio',
