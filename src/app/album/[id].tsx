@@ -25,7 +25,6 @@ import type { Album, Photo } from '@/database';
 import { useAlbumRepository } from '@/hooks/use-albums';
 import { usePhotoRepository } from '@/hooks/use-photos';
 import { useTheme } from '@/hooks/use-theme';
-import { eliminarFoto } from '@/services/storage';
 
 const INITIAL_VISIBLE_COUNT = 12;
 
@@ -196,8 +195,7 @@ export default function AlbumDetailScreen() {
 
     try {
       setIsDeletingPhotos(true);
-      await Promise.all(selectedPhotos.map((photo) => photoRepository.delete(photo.id)));
-      await Promise.allSettled(selectedPhotos.map((photo) => eliminarFoto(photo.uri)));
+      await photoRepository.deleteMany(selectedPhotos.map((photo) => photo.id));
 
       const deletedIds = new Set(selectedPhotos.map((photo) => photo.id));
       setPhotos((current) => current.filter((photo) => !deletedIds.has(photo.id)));
@@ -219,8 +217,8 @@ export default function AlbumDetailScreen() {
     Alert.alert(
       isSingular ? 'Excluir Foto' : 'Excluir Fotos',
       isSingular
-        ? 'Tem certeza que deseja excluir permanentemente a foto selecionada?'
-        : `Tem certeza que deseja excluir permanentemente as ${count} fotos selecionadas?`,
+        ? 'Mover esta foto para a lixeira? Você poderá restaurá-la durante o prazo de retenção.'
+        : `Mover as ${count} fotos selecionadas para a lixeira? Você poderá restaurá-las durante o prazo de retenção.`,
       [
         { text: 'Cancelar', style: 'cancel' },
         {
@@ -319,14 +317,7 @@ export default function AlbumDetailScreen() {
 
     try {
       setIsDeletingAlbum(true);
-      const albumPhotos = await photoRepository.listByAlbum(albumId);
-      const urisToDelete = albumPhotos.map((photo) => photo.uri);
-
       await albumRepository.delete(albumId);
-
-      if (urisToDelete.length > 0) {
-        await Promise.allSettled(urisToDelete.map((uri) => eliminarFoto(uri)));
-      }
 
       router.back();
     } catch (error) {
@@ -335,14 +326,14 @@ export default function AlbumDetailScreen() {
     } finally {
       setIsDeletingAlbum(false);
     }
-  }, [albumId, albumRepository, isDeletingAlbum, photoRepository, router]);
+  }, [albumId, albumRepository, isDeletingAlbum, router]);
 
   const handleRequestDeleteAlbum = useCallback(() => {
     setIsOptionsVisible(false);
 
     Alert.alert(
       'Excluir Álbum',
-      `Tem certeza que deseja excluir o álbum "${displayAlbumName}"? Todas as fotos clínicas deste álbum serão apagadas permanentemente.`,
+      `Mover o álbum "${displayAlbumName}" e suas fotos para a lixeira? Você poderá restaurá-los durante o prazo de retenção.`,
       [
         { text: 'Cancelar', style: 'cancel' },
         {
