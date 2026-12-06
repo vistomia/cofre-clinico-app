@@ -29,7 +29,6 @@ import { Spacing } from '@/constants/theme';
 import type { Album, Patient } from '@/database';
 import { useAlbumRepository } from '@/hooks/use-albums';
 import { usePatientRepository } from '@/hooks/use-patients';
-import { usePhotoRepository } from '@/hooks/use-photos';
 import { useTheme } from '@/hooks/use-theme';
 import { eliminarFoto, salvarAvatarPaciente } from '@/services/storage';
 
@@ -133,7 +132,6 @@ export default function PatientDetailScreen() {
   const router = useRouter();
   const patientRepository = usePatientRepository();
   const albumRepository = useAlbumRepository();
-  const photoRepository = usePhotoRepository();
 
   const patientId = Number(id);
 
@@ -378,18 +376,7 @@ export default function PatientDetailScreen() {
 
     try {
       setIsDeletingPatient(true);
-      const patientAlbums = await albumRepository.listByPatient(patientId);
-      const albumPhotoLists = await Promise.all(
-        patientAlbums.map((album) => photoRepository.listByAlbum(album.id))
-      );
-      const urisToDelete = albumPhotoLists.flat().map((photo) => photo.uri);
-      if (patient?.avatarUri) urisToDelete.push(patient.avatarUri);
-
       await patientRepository.delete(patientId);
-
-      if (urisToDelete.length > 0) {
-        await Promise.allSettled(urisToDelete.map((uri) => eliminarFoto(uri)));
-      }
 
       router.back();
     } catch (error) {
@@ -399,12 +386,9 @@ export default function PatientDetailScreen() {
       setIsDeletingPatient(false);
     }
   }, [
-    albumRepository,
     isDeletingPatient,
-    patient?.avatarUri,
     patientId,
     patientRepository,
-    photoRepository,
     router,
   ]);
 
@@ -459,7 +443,7 @@ export default function PatientDetailScreen() {
   const handleRequestDeletePatient = useCallback(() => {
     Alert.alert(
       'Excluir contato',
-      `Deseja excluir "${displayName || 'este contato'}"? Todos os álbuns e fotos vinculadas serão apagados permanentemente.`,
+      `Deseja mover "${displayName || 'este contato'}" e seus álbuns e fotos para a lixeira? Você poderá restaurá-los durante o prazo de retenção.`,
       [
         { text: 'Cancelar', style: 'cancel' },
         {
