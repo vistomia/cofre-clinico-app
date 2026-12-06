@@ -6,6 +6,7 @@ import type {
   PhotoRow,
   UpdatePhotoDetailsInput,
 } from '../types/photo';
+import { touchPatientActivityByPhoto } from '../activity';
 
 export interface PhotoRepository {
   listByAlbum(albumId: number): Promise<Photo[]>;
@@ -58,22 +59,27 @@ export function createPhotoRepository(db: SQLiteDatabase): PhotoRepository {
     async create(albumId: number, uri: string, metadata?: CreatePhotoMetadata): Promise<Photo> {
       const trimmedDescription = metadata?.description?.trim() || null;
       const trimmedWoundSize = metadata?.woundSize?.trim() || null;
-      const result = await db.runAsync(
-        `INSERT INTO photos (album_id, uri, description, wound_size, width, height, file_size, camera_info)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          albumId,
-          uri,
-          trimmedDescription,
-          trimmedWoundSize,
-          metadata?.width ?? null,
-          metadata?.height ?? null,
-          metadata?.fileSize ?? null,
-          metadata?.cameraInfo ?? null,
-        ]
-      );
+      let photoId = 0;
+      await db.withTransactionAsync(async () => {
+        const result = await db.runAsync(
+          `INSERT INTO photos (album_id, uri, description, wound_size, width, height, file_size, camera_info)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            albumId,
+            uri,
+            trimmedDescription,
+            trimmedWoundSize,
+            metadata?.width ?? null,
+            metadata?.height ?? null,
+            metadata?.fileSize ?? null,
+            metadata?.cameraInfo ?? null,
+          ]
+        );
+        photoId = result.lastInsertRowId;
+        await touchPatientActivityByPhoto(db, photoId);
+      });
 
-      const created = await this.findById(result.lastInsertRowId);
+      const created = await this.findById(photoId);
       if (!created) {
         throw new Error('Falha ao recuperar foto após inserção.');
       }
@@ -83,22 +89,31 @@ export function createPhotoRepository(db: SQLiteDatabase): PhotoRepository {
 
     async updateDescription(id: number, description: string): Promise<Photo | null> {
       const normalized = description.trim() || null;
-      await db.runAsync('UPDATE photos SET description = ? WHERE id = ?', [normalized, id]);
+      await db.withTransactionAsync(async () => {
+        await db.runAsync('UPDATE photos SET description = ? WHERE id = ?', [normalized, id]);
+        await touchPatientActivityByPhoto(db, id);
+      });
       return this.findById(id);
     },
 
     async updateDetails(id: number, input: UpdatePhotoDetailsInput): Promise<Photo | null> {
       const normalizedDescription = input.description?.trim() || null;
       const normalizedWoundSize = input.woundSize?.trim() || null;
-      await db.runAsync(
-        'UPDATE photos SET description = ?, wound_size = ? WHERE id = ?',
-        [normalizedDescription, normalizedWoundSize, id]
-      );
+      await db.withTransactionAsync(async () => {
+        await db.runAsync(
+          'UPDATE photos SET description = ?, wound_size = ? WHERE id = ?',
+          [normalizedDescription, normalizedWoundSize, id]
+        );
+        await touchPatientActivityByPhoto(db, id);
+      });
       return this.findById(id);
     },
 
     async delete(id: number): Promise<void> {
-      await db.runAsync('DELETE FROM photos WHERE id = ?', [id]);
+      await db.withTransactionAsync(async () => {
+        await touchPatientActivityByPhoto(db, id);
+        await db.runAsync('DELETE FROM photos WHERE id = ?', [id]);
+      });
     },
   };
 }
