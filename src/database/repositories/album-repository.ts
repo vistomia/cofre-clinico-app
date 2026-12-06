@@ -1,6 +1,7 @@
 import type { SQLiteBindValue, SQLiteDatabase } from 'expo-sqlite';
 
 import type { Album, AlbumRow, UpdateAlbumInput } from '../types/album';
+import { touchPatientActivity, touchPatientActivityByAlbum } from '../activity';
 
 export interface AlbumRepository {
   listByPatient(patientId: number): Promise<Album[]>;
@@ -76,12 +77,17 @@ export function createAlbumRepository(db: SQLiteDatabase): AlbumRepository {
         throw new Error('O nome do álbum não pode estar vazio.');
       }
 
-      const result = await db.runAsync(
-        'INSERT INTO albums (patient_id, name, description) VALUES (?, ?, ?)',
-        [patientId, trimmedName, normalizeOptionalText(description)]
-      );
+      let albumId = 0;
+      await db.withTransactionAsync(async () => {
+        const result = await db.runAsync(
+          'INSERT INTO albums (patient_id, name, description) VALUES (?, ?, ?)',
+          [patientId, trimmedName, normalizeOptionalText(description)]
+        );
+        albumId = result.lastInsertRowId;
+        await touchPatientActivity(db, patientId);
+      });
 
-      const created = await this.findById(result.lastInsertRowId);
+      const created = await this.findById(albumId);
       if (!created) {
         throw new Error('Falha ao recuperar álbum após inserção.');
       }
@@ -113,16 +119,22 @@ export function createAlbumRepository(db: SQLiteDatabase): AlbumRepository {
 
       values.push(id);
 
-      await db.runAsync(
-        `UPDATE albums SET ${fields.join(', ')} WHERE id = ?`,
-        values
-      );
+      await db.withTransactionAsync(async () => {
+        await db.runAsync(
+          `UPDATE albums SET ${fields.join(', ')} WHERE id = ?`,
+          values
+        );
+        await touchPatientActivityByAlbum(db, id);
+      });
 
       return this.findById(id);
     },
 
     async delete(id: number): Promise<void> {
-      await db.runAsync('DELETE FROM albums WHERE id = ?', [id]);
+      await db.withTransactionAsync(async () => {
+        await touchPatientActivityByAlbum(db, id);
+        await db.runAsync('DELETE FROM albums WHERE id = ?', [id]);
+      });
     },
   };
 }
