@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -56,7 +56,7 @@ export default function NewAlbumScreen() {
           
           {/* Campo: Nome do Álbum (Obrigatório) */}
           <ThemedView style={styles.inputGroup}>
-            <ThemedText type="defaultSemiBold" style={styles.label}>
+            <ThemedText type="smallBold" style={styles.label}>
               Nome do Álbum <ThemedText style={styles.requiredAsterisk}>*</ThemedText>
             </ThemedText>
             <ThemedView style={[styles.inputWrapper, { backgroundColor: theme.secondary }]}>
@@ -77,7 +77,7 @@ export default function NewAlbumScreen() {
 
           {/* Campo: Descrição (Opcional) */}
           <ThemedView style={styles.inputGroup}>
-            <ThemedText type="defaultSemiBold" style={styles.label}>Descrição (Opcional)</ThemedText>
+            <ThemedText type="smallBold" style={styles.label}>Descrição (Opcional)</ThemedText>
             <ThemedView style={[styles.inputAreaWrapper, { backgroundColor: theme.secondary }]}>
               <TextInput
                 style={[styles.textArea, { color: theme.text }]}
