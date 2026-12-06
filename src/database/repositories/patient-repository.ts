@@ -48,8 +48,8 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
         const pattern = `%${trimmedSearch}%`;
         const rows = await db.getAllAsync<PatientRow>(
           `SELECT * FROM patients
-           WHERE name LIKE ? COLLATE NOCASE
-              OR medical_record LIKE ? COLLATE NOCASE
+           WHERE trashed_at IS NULL AND (name LIKE ? COLLATE NOCASE
+              OR medical_record LIKE ? COLLATE NOCASE)
            ORDER BY name COLLATE NOCASE ASC`,
           [pattern, pattern]
         );
@@ -57,14 +57,14 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
       }
 
       const rows = await db.getAllAsync<PatientRow>(
-        'SELECT * FROM patients ORDER BY name COLLATE NOCASE ASC'
+        'SELECT * FROM patients WHERE trashed_at IS NULL ORDER BY name COLLATE NOCASE ASC'
       );
       return rows.map(mapRowToPatient);
     },
 
     async findById(id: number): Promise<Patient | null> {
       const row = await db.getFirstAsync<PatientRow>(
-        'SELECT * FROM patients WHERE id = ?',
+        'SELECT * FROM patients WHERE id = ? AND trashed_at IS NULL',
         [id]
       );
       return row ? mapRowToPatient(row) : null;
@@ -167,7 +167,20 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
     },
 
     async delete(id: number): Promise<void> {
-      await db.runAsync('DELETE FROM patients WHERE id = ?', [id]);
+      await db.withTransactionAsync(async () => {
+        await db.runAsync(
+          "UPDATE photos SET trashed_at = datetime('now'), trashed_by_parent = 1 WHERE trashed_at IS NULL AND album_id IN (SELECT id FROM albums WHERE patient_id = ?)",
+          [id]
+        );
+        await db.runAsync(
+          "UPDATE albums SET trashed_at = datetime('now'), trashed_by_parent = 1 WHERE trashed_at IS NULL AND patient_id = ?",
+          [id]
+        );
+        await db.runAsync(
+          "UPDATE patients SET trashed_at = datetime('now'), trashed_by_parent = 0 WHERE id = ? AND trashed_at IS NULL",
+          [id]
+        );
+      });
     },
   };
 }
