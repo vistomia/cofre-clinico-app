@@ -6,6 +6,7 @@ import type {
   PhotoAnnotationRow,
   UpdatePhotoAnnotationInput,
 } from '../types/photo-annotation';
+import { touchPatientActivityByPhoto } from '../activity';
 
 export interface PhotoAnnotationRepository {
   listByPhoto(photoId: number): Promise<PhotoAnnotation[]>;
@@ -91,20 +92,25 @@ export function createPhotoAnnotationRepository(db: SQLiteDatabase): PhotoAnnota
         throw new Error('O nome da marcação é obrigatório.');
       }
 
-      const result = await db.runAsync(
-        `INSERT INTO photo_annotations (photo_id, name, measurement, x, y, linked_album_id)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [
-          input.photoId,
-          normalizedName,
-          normalizedMeasurement,
-          clampNormalized(input.x),
-          clampNormalized(input.y),
-          input.linkedAlbumId ?? null,
-        ]
-      );
+      let annotationId = 0;
+      await db.withTransactionAsync(async () => {
+        const result = await db.runAsync(
+          `INSERT INTO photo_annotations (photo_id, name, measurement, x, y, linked_album_id)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            input.photoId,
+            normalizedName,
+            normalizedMeasurement,
+            clampNormalized(input.x),
+            clampNormalized(input.y),
+            input.linkedAlbumId ?? null,
+          ]
+        );
+        annotationId = result.lastInsertRowId;
+        await touchPatientActivityByPhoto(db, input.photoId);
+      });
 
-      const created = await this.findById(result.lastInsertRowId);
+      const created = await this.findById(annotationId);
       if (!created) {
         throw new Error('Falha ao recuperar marcação após inserção.');
       }
@@ -112,6 +118,9 @@ export function createPhotoAnnotationRepository(db: SQLiteDatabase): PhotoAnnota
     },
 
     async update(id: number, input: UpdatePhotoAnnotationInput): Promise<PhotoAnnotation | null> {
+      const current = await this.findById(id);
+      if (!current) return null;
+
       const normalizedName = input.name.trim();
       const normalizedMeasurement = input.measurement.trim();
 
@@ -122,56 +131,63 @@ export function createPhotoAnnotationRepository(db: SQLiteDatabase): PhotoAnnota
       const linkedAlbumId =
         input.linkedAlbumId !== undefined ? input.linkedAlbumId : undefined;
 
-      if (input.x !== undefined && input.y !== undefined) {
-        if (linkedAlbumId !== undefined) {
+      await db.withTransactionAsync(async () => {
+        if (input.x !== undefined && input.y !== undefined) {
+          if (linkedAlbumId !== undefined) {
+            await db.runAsync(
+              `UPDATE photo_annotations
+               SET name = ?, measurement = ?, x = ?, y = ?, linked_album_id = ?, updated_at = datetime('now')
+               WHERE id = ?`,
+              [
+                normalizedName,
+                normalizedMeasurement,
+                clampNormalized(input.x),
+                clampNormalized(input.y),
+                linkedAlbumId,
+                id,
+              ]
+            );
+          } else {
+            await db.runAsync(
+              `UPDATE photo_annotations
+               SET name = ?, measurement = ?, x = ?, y = ?, updated_at = datetime('now')
+               WHERE id = ?`,
+              [
+                normalizedName,
+                normalizedMeasurement,
+                clampNormalized(input.x),
+                clampNormalized(input.y),
+                id,
+              ]
+            );
+          }
+        } else if (linkedAlbumId !== undefined) {
           await db.runAsync(
             `UPDATE photo_annotations
-             SET name = ?, measurement = ?, x = ?, y = ?, linked_album_id = ?, updated_at = datetime('now')
+             SET name = ?, measurement = ?, linked_album_id = ?, updated_at = datetime('now')
              WHERE id = ?`,
-            [
-              normalizedName,
-              normalizedMeasurement,
-              clampNormalized(input.x),
-              clampNormalized(input.y),
-              linkedAlbumId,
-              id,
-            ]
+            [normalizedName, normalizedMeasurement, linkedAlbumId, id]
           );
         } else {
           await db.runAsync(
             `UPDATE photo_annotations
-             SET name = ?, measurement = ?, x = ?, y = ?, updated_at = datetime('now')
+             SET name = ?, measurement = ?, updated_at = datetime('now')
              WHERE id = ?`,
-            [
-              normalizedName,
-              normalizedMeasurement,
-              clampNormalized(input.x),
-              clampNormalized(input.y),
-              id,
-            ]
+            [normalizedName, normalizedMeasurement, id]
           );
         }
-      } else if (linkedAlbumId !== undefined) {
-        await db.runAsync(
-          `UPDATE photo_annotations
-           SET name = ?, measurement = ?, linked_album_id = ?, updated_at = datetime('now')
-           WHERE id = ?`,
-          [normalizedName, normalizedMeasurement, linkedAlbumId, id]
-        );
-      } else {
-        await db.runAsync(
-          `UPDATE photo_annotations
-           SET name = ?, measurement = ?, updated_at = datetime('now')
-           WHERE id = ?`,
-          [normalizedName, normalizedMeasurement, id]
-        );
-      }
+        await touchPatientActivityByPhoto(db, current.photoId);
+      });
 
       return this.findById(id);
     },
 
     async delete(id: number): Promise<void> {
-      await db.runAsync('DELETE FROM photo_annotations WHERE id = ?', [id]);
+      const annotation = await this.findById(id);
+      await db.withTransactionAsync(async () => {
+        await db.runAsync('DELETE FROM photo_annotations WHERE id = ?', [id]);
+        if (annotation) await touchPatientActivityByPhoto(db, annotation.photoId);
+      });
     },
   };
 }
