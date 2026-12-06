@@ -74,7 +74,7 @@ export async function saveBatchPhotosToAlbum(
     // Em caso de falha parcial, remove arquivos e registros órfãos criados nessa operação
     for (const entry of savedEntries) {
       try {
-        await photoRepository.delete(entry.photoId);
+        await photoRepository.discard(entry.photoId);
       } catch (dbCleanupError) {
         console.error('Erro ao reverter registro de foto no banco:', dbCleanupError);
       }
@@ -87,12 +87,13 @@ export async function saveBatchPhotosToAlbum(
 export function BatchCaptureProvider({ children }: { children: React.ReactNode }) {
   const [photos, setPhotos] = useState<CapturedBatchPhoto[]>([]);
   const photosRef = useRef<CapturedBatchPhoto[]>(photos);
-  photosRef.current = photos;
 
   const addPhoto = useCallback(
     (tempUri: string, metadata?: CapturedPhotoMetadata): CapturedBatchPhoto => {
       const nextItem = createBatchPhotoItem(tempUri, metadata);
-      setPhotos((current) => [...current, nextItem]);
+      const nextPhotos = [...photosRef.current, nextItem];
+      photosRef.current = nextPhotos;
+      setPhotos(nextPhotos);
       return nextItem;
     },
     []
@@ -100,7 +101,9 @@ export function BatchCaptureProvider({ children }: { children: React.ReactNode }
 
   const removePhoto = useCallback(async (id: string) => {
     const target = photosRef.current.find((item) => item.id === id);
-    setPhotos((current) => current.filter((item) => item.id !== id));
+    const nextPhotos = photosRef.current.filter((item) => item.id !== id);
+    photosRef.current = nextPhotos;
+    setPhotos(nextPhotos);
     if (target) {
       await cleanupTempPhotoUri(target.tempUri);
     }
@@ -108,6 +111,7 @@ export function BatchCaptureProvider({ children }: { children: React.ReactNode }
 
   const clearBatch = useCallback(async (deleteTempFiles = false) => {
     const snapshot = photosRef.current;
+    photosRef.current = [];
     setPhotos([]);
     if (deleteTempFiles && snapshot.length > 0) {
       await Promise.allSettled(snapshot.map((item) => cleanupTempPhotoUri(item.tempUri)));
