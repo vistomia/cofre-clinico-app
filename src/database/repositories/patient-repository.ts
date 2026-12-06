@@ -4,11 +4,12 @@ import type {
   CreatePatientInput,
   Patient,
   PatientRow,
+  PatientSortOrder,
   UpdatePatientInput,
 } from '../types/patient';
 
 export interface PatientRepository {
-  list(search?: string): Promise<Patient[]>;
+  list(search?: string, sortOrder?: PatientSortOrder): Promise<Patient[]>;
   findById(id: number): Promise<Patient | null>;
   create(input: CreatePatientInput): Promise<Patient>;
   update(id: number, input: UpdatePatientInput): Promise<Patient | null>;
@@ -36,28 +37,36 @@ function mapRowToPatient(row: PatientRow): Patient {
     isFavorite: row.is_favorite === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    lastActivityAt: row.last_activity_at ?? row.updated_at,
   };
 }
 
 export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
   return {
-    async list(search?: string): Promise<Patient[]> {
+    async list(search?: string, sortOrder: PatientSortOrder = 'name'): Promise<Patient[]> {
       const trimmedSearch = search?.trim();
-
-      if (trimmedSearch) {
-        const pattern = `%${trimmedSearch}%`;
-        const rows = await db.getAllAsync<PatientRow>(
-          `SELECT * FROM patients
-           WHERE name LIKE ? COLLATE NOCASE
-              OR medical_record LIKE ? COLLATE NOCASE
-           ORDER BY name COLLATE NOCASE ASC`,
-          [pattern, pattern]
-        );
-        return rows.map(mapRowToPatient);
-      }
-
+      const searchClause = trimmedSearch
+        ? 'WHERE p.name LIKE ? COLLATE NOCASE OR p.medical_record LIKE ? COLLATE NOCASE'
+        : '';
+      const orderClause = sortOrder === 'recent'
+        ? 'last_activity_at DESC, p.name COLLATE NOCASE ASC'
+        : 'p.name COLLATE NOCASE ASC';
       const rows = await db.getAllAsync<PatientRow>(
-        'SELECT * FROM patients ORDER BY name COLLATE NOCASE ASC'
+        `SELECT p.*,
+                MAX(
+                  p.updated_at,
+                  COALESCE((SELECT MAX(a.created_at) FROM albums a WHERE a.patient_id = p.id), p.updated_at),
+                  COALESCE((
+                    SELECT MAX(ph.created_at)
+                    FROM photos ph
+                    INNER JOIN albums a ON a.id = ph.album_id
+                    WHERE a.patient_id = p.id
+                  ), p.updated_at)
+                ) AS last_activity_at
+         FROM patients p
+         ${searchClause}
+         ORDER BY ${orderClause}`,
+        trimmedSearch ? [`%${trimmedSearch}%`, `%${trimmedSearch}%`] : []
       );
       return rows.map(mapRowToPatient);
     },
@@ -155,7 +164,10 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
         return this.findById(id);
       }
 
-      fields.push("updated_at = datetime('now')");
+      const hasPatientDetailsChanged = Object.keys(input).some((key) => key !== 'isFavorite');
+      if (hasPatientDetailsChanged) {
+        fields.push("updated_at = datetime('now')");
+      }
       values.push(id);
 
       await db.runAsync(
