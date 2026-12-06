@@ -5,6 +5,7 @@ import {
   createPatientRepository,
   type CreatePatientInput,
   type Patient,
+  type PatientSortOrder,
   type UpdatePatientInput,
 } from '@/database';
 
@@ -20,11 +21,11 @@ export function usePatients() {
   const [error, setError] = useState<Error | null>(null);
 
   const loadPatients = useCallback(
-    async (search?: string) => {
+    async (search?: string, sortOrder: PatientSortOrder = 'name') => {
       try {
         setLoading(true);
         setError(null);
-        const data = await repository.list(search);
+        const data = await repository.list(search, sortOrder);
         setPatients(data);
       } catch (err) {
         const normalizedError =
