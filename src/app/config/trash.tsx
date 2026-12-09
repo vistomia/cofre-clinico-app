@@ -7,7 +7,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
-import { createTrashRepository, type TrashItem } from '@/database';
+import {
+  createTrashRepository,
+  isDuplicateMedicalRecordError,
+  type TrashItem,
+} from '@/database';
 import { useTheme } from '@/hooks/use-theme';
 import { eliminarFoto } from '@/services/storage';
 
@@ -126,8 +130,18 @@ export default function TrashScreen() {
         ? 'O item voltou ao local de origem.'
         : `${selectedItems.length} itens voltaram aos locais de origem.`);
     } catch (error) {
-      console.error('Erro ao restaurar itens:', error);
-      Alert.alert('Erro', 'Não foi possível restaurar os itens selecionados.');
+      if (isDuplicateMedicalRecordError(error)) {
+        // Sem console.error: a mensagem contém o nome de um paciente.
+        Alert.alert(
+          'ID já em uso',
+          `Não foi possível restaurar: o ID ${error.medicalRecord} agora pertence a outro paciente${
+            error.existingPatientName ? ` (${error.existingPatientName})` : ''
+          }. Altere o ID do paciente ativo e tente restaurar novamente.`
+        );
+      } else {
+        console.error('Erro ao restaurar itens:', error);
+        Alert.alert('Erro', 'Não foi possível restaurar os itens selecionados.');
+      }
       await loadItems();
     } finally {
       setIsWorking(false);

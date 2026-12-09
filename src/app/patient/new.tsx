@@ -16,28 +16,18 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ClinicalCamera } from '@/components/clinical-camera';
+import { LesionListEditor } from '@/components/lesion-list-editor';
+import { PatientIdentityFields } from '@/components/patient-identity-fields';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
 import { OutlinedTextField } from '@/components/ui/outlined-text-field';
 import { Spacing } from '@/constants/theme';
+import { isDuplicateMedicalRecordError } from '@/database';
+import { usePatientIdentityForm } from '@/hooks/use-patient-identity-form';
 import { usePatientRepository } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
 import { eliminarFoto, salvarAvatarPaciente } from '@/services/storage';
-
-function formatBirthDate(value: string): string {
-  const digits = value.replace(/\D/g, '').slice(0, 8);
-
-  if (digits.length <= 2) {
-    return digits;
-  }
-
-  if (digits.length <= 4) {
-    return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-  }
-
-  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
-}
 
 function formatPhoneNumber(value: string): string {
   const digits = value.replace(/\D/g, '').slice(0, 13);
@@ -59,10 +49,9 @@ export default function NewPatientScreen() {
   const router = useRouter();
   const patientRepository = usePatientRepository();
 
-  const [name, setName] = useState('');
-  const [medicalRecord, setMedicalRecord] = useState('');
+  const identity = usePatientIdentityForm({ suggestRecord: true });
+  const [lesions, setLesions] = useState<string[]>([]);
   const [phone, setPhone] = useState('');
-  const [dob, setDob] = useState('');
   const [sector, setSector] = useState('');
   const [diagnosis, setDiagnosis] = useState('');
   const [notes, setNotes] = useState('');
@@ -96,36 +85,58 @@ export default function NewPatientScreen() {
     }
   }, []);
 
-  const isFormValid =
-    name.trim().length > 0 && medicalRecord.trim().length > 0 && consent === true;
+  const isFormValid = identity.isValid && consent === true;
 
   const handleSave = async () => {
     if (!isFormValid || isSaving) return;
 
     try {
       setIsSaving(true);
-      let persistedAvatarUri: string | null = null;
-      if (avatarTempUri) {
-        persistedAvatarUri = await salvarAvatarPaciente(avatarTempUri);
-        savedAvatarRef.current = true;
-      }
 
-      await patientRepository.create({
-        name,
-        medicalRecord,
+      // O paciente (e suas lesões) é criado primeiro: é aqui que o banco garante que
+      // o ID é único. Só depois a foto é movida, para uma falha nunca deixar arquivo órfão.
+      const created = await patientRepository.create({
+        name: identity.values.name,
+        medicalRecord: identity.values.medicalRecord,
+        age: identity.age,
         phone,
-        dob,
+        dob: identity.values.dob,
         sector,
         diagnosis,
         notes,
-        avatarUri: persistedAvatarUri,
         consent,
         isFavorite,
+        lesions: lesions.map((lesionName) => ({ name: lesionName })),
       });
+
+      if (avatarTempUri) {
+        try {
+          const persistedAvatarUri = await salvarAvatarPaciente(avatarTempUri, created.id);
+          savedAvatarRef.current = true;
+          await patientRepository.update(created.id, { avatarUri: persistedAvatarUri });
+        } catch {
+          Alert.alert(
+            'Contato salvo',
+            'Não foi possível salvar a foto. Você pode adicioná-la depois no perfil do contato.'
+          );
+        }
+      }
+
       router.back();
     } catch (error) {
-      console.error('Erro ao salvar contato:', error);
-      Alert.alert('Erro', 'Não foi possível salvar o contato. Tente novamente.');
+      if (isDuplicateMedicalRecordError(error)) {
+        // Sem console.error: a mensagem contém o nome de outro paciente.
+        identity.reportDuplicateRecord(error.medicalRecord, error.existingPatientName);
+        Alert.alert(
+          'ID já cadastrado',
+          error.existingPatientName
+            ? `O ID ${error.medicalRecord} já pertence a ${error.existingPatientName}. Use outro ID.`
+            : `O ID ${error.medicalRecord} já pertence a outro paciente. Use outro ID.`
+        );
+      } else {
+        console.error('Erro ao salvar contato:', error);
+        Alert.alert('Erro', 'Não foi possível salvar o contato. Tente novamente.');
+      }
     } finally {
       setIsSaving(false);
     }
@@ -252,24 +263,10 @@ export default function NewPatientScreen() {
 
           {/* Campos limpos com rótulo flutuante na borda */}
           <View style={styles.formContainer}>
-            <OutlinedTextField
-              label="Nome completo"
-              required
-              value={name}
-              onChangeText={setName}
-              autoCapitalize="words"
-              returnKeyType="next"
-              editable={!isSaving}
-            />
-
-            <OutlinedTextField
-              label="Prontuário"
-              required
-              value={medicalRecord}
-              onChangeText={setMedicalRecord}
-              keyboardType="numeric"
-              returnKeyType="next"
-              editable={!isSaving}
+            <PatientIdentityFields
+              form={identity}
+              disabled={isSaving}
+              autoFocusField="medicalRecord"
             />
 
             <OutlinedTextField
@@ -279,17 +276,6 @@ export default function NewPatientScreen() {
               onChangeText={(text) => setPhone(formatPhoneNumber(text))}
               keyboardType="phone-pad"
               maxLength={19}
-              returnKeyType="next"
-              editable={!isSaving}
-            />
-
-            <OutlinedTextField
-              label="Data de nascimento"
-              leadingIcon="calendar"
-              value={dob}
-              onChangeText={(text) => setDob(formatBirthDate(text))}
-              keyboardType="numeric"
-              maxLength={10}
               returnKeyType="next"
               editable={!isSaving}
             />
@@ -318,6 +304,8 @@ export default function NewPatientScreen() {
               numberOfLines={4}
               editable={!isSaving}
             />
+
+            <LesionListEditor lesions={lesions} onChange={setLesions} disabled={isSaving} />
 
             {/* Termo de Consentimento LGPD */}
             <Pressable

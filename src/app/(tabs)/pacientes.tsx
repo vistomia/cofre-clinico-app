@@ -22,10 +22,12 @@ import { BottomTabInset, Spacing } from '@/constants/theme';
 import type { Patient, PatientSortOrder } from '@/database';
 import { usePatients } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
+import { searchPatients } from '@/utils/patient-identity';
 
 interface ContactRowEntry {
   rowKey: string;
   patient: Patient;
+  matchedLesion?: string | null;
 }
 
 interface ContactSection {
@@ -74,16 +76,27 @@ export default function ContactsScreen() {
   );
 
   const sections = useMemo<ContactSection[]>(() => {
-    const query = searchQuery.trim().toLowerCase();
-    const filtered = query
-      ? patients.filter(
-          (p) =>
-            p.name.toLowerCase().includes(query) ||
-            p.medicalRecord.toLowerCase().includes(query)
-        )
-      : patients;
+    const query = searchQuery.trim();
 
-    const sorted = [...filtered].sort((a, b) => {
+    // Com busca ativa a lista vira um ranking único: ID exato, depois nome, depois lesão.
+    if (query) {
+      const hits = searchPatients(patients, query);
+      if (hits.length === 0) return [];
+
+      return [
+        {
+          key: 'search',
+          title: hits.length === 1 ? '1 resultado' : `${hits.length} resultados`,
+          data: hits.map(({ patient, matchedLesion }) => ({
+            rowKey: `search_${patient.id}`,
+            patient,
+            matchedLesion,
+          })),
+        },
+      ];
+    }
+
+    const sorted = [...patients].sort((a, b) => {
       if (sortOrder === 'recent') {
         const activityComparison = b.lastActivityAt.localeCompare(a.lastActivityAt);
         if (activityComparison !== 0) return activityComparison;
@@ -161,7 +174,7 @@ export default function ContactsScreen() {
           <AppIcon name="magnifyingglass" size={20} color={theme.primary} />
           <TextInput
             style={[styles.searchInput, { color: theme.text }]}
-            placeholder="Pesquisar contatos"
+            placeholder="Buscar por nome, ID ou lesão"
             placeholderTextColor={theme.textSecondary}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -225,6 +238,7 @@ export default function ContactsScreen() {
         renderItem={({ item, index, section }) => (
           <ContactCardItem
             patient={item.patient}
+            matchedLesion={item.matchedLesion}
             isFirst={index === 0}
             isLast={index === section.data.length - 1}
             onPress={() =>

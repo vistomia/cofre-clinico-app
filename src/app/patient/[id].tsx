@@ -20,24 +20,20 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ClinicalCamera } from '@/components/clinical-camera';
+import { PatientIdentityFields } from '@/components/patient-identity-fields';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { Fab } from '@/components/ui/fab';
 import { OutlinedTextField } from '@/components/ui/outlined-text-field';
 import { Spacing } from '@/constants/theme';
-import type { Album, Patient } from '@/database';
+import { isDuplicateMedicalRecordError, type Album, type Patient } from '@/database';
 import { useAlbumRepository } from '@/hooks/use-albums';
+import { usePatientIdentityForm } from '@/hooks/use-patient-identity-form';
 import { usePatientRepository } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
 import { eliminarFoto, salvarAvatarPaciente } from '@/services/storage';
-
-function formatBirthDate(value: string): string {
-  const digits = value.replace(/\D/g, '').slice(0, 8);
-  if (digits.length <= 2) return digits;
-  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
-}
+import { formatAge, getPatientAge } from '@/utils/patient-identity';
 
 function formatPhoneNumber(value: string): string {
   const digits = value.replace(/\D/g, '').slice(0, 13);
@@ -149,14 +145,19 @@ export default function PatientDetailScreen() {
   // Modal de edição do contato
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
-  const [editName, setEditName] = useState('');
-  const [editMedicalRecord, setEditMedicalRecord] = useState('');
   const [editPhone, setEditPhone] = useState('');
-  const [editDob, setEditDob] = useState('');
   const [editSector, setEditSector] = useState('');
   const [editDiagnosis, setEditDiagnosis] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editConsent, setEditConsent] = useState(false);
+
+  // ID único, nome, idade e nascimento (mesmas regras do cadastro). Para pacientes
+  // antigos sem idade nem nascimento, a idade continua opcional até serem preenchidas.
+  const identity = usePatientIdentityForm({
+    excludePatientId: Number.isFinite(patientId) ? patientId : undefined,
+    requireAge: patient ? getPatientAge(patient) !== null : true,
+  });
+  const resetIdentity = identity.reset;
 
   // Foto de perfil do contato (visualização ampliada e câmera)
   const [isAvatarPreviewVisible, setIsAvatarPreviewVisible] = useState(false);
@@ -193,6 +194,7 @@ export default function PatientDetailScreen() {
 
   const displayName = patient?.name ?? name ?? '';
   const displayMedicalRecord = patient?.medicalRecord ?? id ?? '';
+  const displayAge = patient ? formatAge(getPatientAge(patient)) : '';
 
   const filledInfoItems = useMemo(() => {
     if (!patient) return [];
@@ -313,24 +315,26 @@ export default function PatientDetailScreen() {
   }, []);
 
   const handleOpenEditModal = useCallback(() => {
-    setEditName(patient?.name ?? name ?? '');
-    setEditMedicalRecord(patient?.medicalRecord ?? id ?? '');
+    resetIdentity({
+      name: patient?.name ?? name ?? '',
+      medicalRecord: patient?.medicalRecord ?? id ?? '',
+      ageText: patient?.age != null ? String(patient.age) : '',
+      dob: patient?.dob ?? '',
+    });
     setEditPhone(patient?.phone ?? '');
-    setEditDob(patient?.dob ?? '');
     setEditSector(patient?.sector ?? '');
     setEditDiagnosis(patient?.diagnosis ?? '');
     setEditNotes(patient?.notes ?? '');
     setEditConsent(patient?.consent ?? false);
     setIsEditModalVisible(true);
-  }, [id, name, patient]);
+  }, [id, name, patient, resetIdentity]);
 
   const handleCloseEditModal = useCallback(() => {
     if (isSavingEdit) return;
     setIsEditModalVisible(false);
   }, [isSavingEdit]);
 
-  const isEditFormValid =
-    editName.trim().length > 0 && editMedicalRecord.trim().length > 0;
+  const isEditFormValid = identity.isValid;
 
   const handleSaveEdit = useCallback(async () => {
     if (!Number.isFinite(patientId) || !isEditFormValid || isSavingEdit) return;
@@ -338,10 +342,11 @@ export default function PatientDetailScreen() {
     try {
       setIsSavingEdit(true);
       const updated = await patientRepository.update(patientId, {
-        name: editName,
-        medicalRecord: editMedicalRecord,
+        name: identity.values.name,
+        medicalRecord: identity.values.medicalRecord,
+        age: identity.age,
         phone: editPhone,
-        dob: editDob,
+        dob: identity.values.dob,
         sector: editSector,
         diagnosis: editDiagnosis,
         notes: editNotes,
@@ -351,20 +356,29 @@ export default function PatientDetailScreen() {
       if (updated) setPatient(updated);
       setIsEditModalVisible(false);
     } catch (error) {
-      console.error('Erro ao atualizar contato:', error);
-      Alert.alert('Erro', 'Não foi possível salvar as alterações.');
+      if (isDuplicateMedicalRecordError(error)) {
+        // Sem console.error: a mensagem contém o nome de outro paciente.
+        identity.reportDuplicateRecord(error.medicalRecord, error.existingPatientName);
+        Alert.alert(
+          'ID já cadastrado',
+          error.existingPatientName
+            ? `O ID ${error.medicalRecord} já pertence a ${error.existingPatientName}. Use outro ID.`
+            : `O ID ${error.medicalRecord} já pertence a outro paciente. Use outro ID.`
+        );
+      } else {
+        console.error('Erro ao atualizar contato:', error);
+        Alert.alert('Erro', 'Não foi possível salvar as alterações.');
+      }
     } finally {
       setIsSavingEdit(false);
     }
   }, [
     editConsent,
     editDiagnosis,
-    editDob,
-    editMedicalRecord,
-    editName,
     editNotes,
     editPhone,
     editSector,
+    identity,
     isEditFormValid,
     isSavingEdit,
     patientId,
@@ -563,6 +577,7 @@ export default function PatientDetailScreen() {
 
           <ThemedText type="small" style={styles.recordText}>
             Prontuário #{displayMedicalRecord}
+            {displayAge ? ` · ${displayAge}` : ''}
           </ThemedText>
 
           {patient && (
@@ -745,23 +760,7 @@ export default function PatientDetailScreen() {
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
-              <OutlinedTextField
-                label="Nome completo"
-                required
-                value={editName}
-                onChangeText={setEditName}
-                autoCapitalize="words"
-                editable={!isSavingEdit}
-              />
-
-              <OutlinedTextField
-                label="Prontuário"
-                required
-                value={editMedicalRecord}
-                onChangeText={setEditMedicalRecord}
-                keyboardType="numeric"
-                editable={!isSavingEdit}
-              />
+              <PatientIdentityFields form={identity} disabled={isSavingEdit} />
 
               <OutlinedTextField
                 label="Telefone"
@@ -770,16 +769,6 @@ export default function PatientDetailScreen() {
                 onChangeText={(text) => setEditPhone(formatPhoneNumber(text))}
                 keyboardType="phone-pad"
                 maxLength={19}
-                editable={!isSavingEdit}
-              />
-
-              <OutlinedTextField
-                label="Data de nascimento"
-                leadingIcon="calendar"
-                value={editDob}
-                onChangeText={(text) => setEditDob(formatBirthDate(text))}
-                keyboardType="numeric"
-                maxLength={10}
                 editable={!isSavingEdit}
               />
 

@@ -1,4 +1,8 @@
 export { DATABASE_NAME, getDatabase, initializeDatabase } from './database';
+export {
+  DuplicateMedicalRecordError,
+  isDuplicateMedicalRecordError,
+} from './errors';
 export { MIGRATIONS, runMigrations, type Migration } from './migrations';
 export {
   createAlbumRepository,
@@ -6,6 +10,7 @@ export {
 } from './repositories/album-repository';
 export {
   createPatientRepository,
+  mapRowToPatient,
   type PatientRepository,
 } from './repositories/patient-repository';
 export {
@@ -20,6 +25,7 @@ export { createTrashRepository, type TrashRepository } from './repositories/tras
 export type { Album } from './types/album';
 export type {
   CreatePatientInput,
+  NewLesionInput,
   Patient,
   PatientSortOrder,
   UpdatePatientInput,

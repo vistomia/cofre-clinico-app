@@ -29,9 +29,14 @@ export interface OutlinedTextFieldProps
   /** Cor de fundo atrás do rótulo flutuante para recortar a borda superior. */
   surfaceBackgroundColor?: string;
   containerStyle?: StyleProp<ViewStyle>;
+  /** Mensagem de erro: pinta a borda de vermelho e aparece abaixo do campo. */
+  errorText?: string;
+  /** Texto de apoio abaixo do campo (substituído pelo erro quando houver). */
+  helperText?: string;
 }
 
 const SINGLE_LINE_HEIGHT = 56;
+const ERROR_COLOR = '#d94343';
 const MULTILINE_MIN_HEIGHT = 104;
 
 export function OutlinedTextField({
@@ -40,6 +45,8 @@ export function OutlinedTextField({
   leadingIcon,
   surfaceBackgroundColor,
   containerStyle,
+  errorText,
+  helperText,
   value = '',
   onFocus,
   onBlur,
@@ -65,7 +72,12 @@ export function OutlinedTextField({
   }, [isFloating, progress]);
 
   const notchBackground = surfaceBackgroundColor ?? theme.background;
-  const borderColor = isFocused ? theme.primary : `${theme.personName}75`;
+  const hasError = Boolean(errorText);
+  const borderColor = hasError
+    ? ERROR_COLOR
+    : isFocused
+      ? theme.primary
+      : `${theme.personName}75`;
   const borderWidth = isFocused ? 2 : 1;
 
   const restingTop = multiline ? 16 : 17;
@@ -175,6 +187,18 @@ export function OutlinedTextField({
           </Animated.Text>
         </Animated.View>
       </View>
+
+      {(errorText || helperText) && (
+        <Text
+          accessibilityLiveRegion={hasError ? 'polite' : 'none'}
+          style={[
+            styles.supportingText,
+            { color: hasError ? ERROR_COLOR : `${theme.personName}B8` },
+          ]}
+        >
+          {errorText || helperText}
+        </Text>
+      )}
     </Pressable>
   );
 }
@@ -234,6 +258,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   requiredAsterisk: {
-    color: '#d94343',
+    color: ERROR_COLOR,
+  },
+  supportingText: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 4,
+    marginHorizontal: 14,
   },
 });

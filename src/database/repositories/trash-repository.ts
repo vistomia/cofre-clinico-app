@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { DuplicateMedicalRecordError } from '../errors';
 import type { TrashItem, TrashItemType } from '../types/trash';
 
 export interface TrashRepository {
@@ -76,6 +77,24 @@ export function createTrashRepository(db: SQLiteDatabase): TrashRepository {
     await db.withTransactionAsync(async () => {
       for (const item of items) {
         if (item.type === 'patient') {
+          // O ID pode ter sido reaproveitado por outro paciente enquanto este estava
+          // na lixeira. Nesse caso a restauração falha inteira (transação) e nada muda.
+          const trashed = await db.getFirstAsync<{ medical_record: string }>(
+            'SELECT medical_record FROM patients WHERE id = ?',
+            [item.id]
+          );
+          if (trashed) {
+            const conflict = await db.getFirstAsync<{ name: string }>(
+              `SELECT name FROM patients
+               WHERE medical_record = ? COLLATE NOCASE AND trashed_at IS NULL AND id <> ?
+               LIMIT 1`,
+              [trashed.medical_record, item.id]
+            );
+            if (conflict) {
+              throw new DuplicateMedicalRecordError(trashed.medical_record, conflict.name);
+            }
+          }
+
           await db.runAsync(
             'UPDATE patients SET trashed_at = NULL, trashed_by_parent = 0 WHERE id = ?',
             [item.id]

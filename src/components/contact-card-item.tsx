@@ -5,6 +5,7 @@ import { ThemedText } from '@/components/themed-text';
 import { AppIcon } from '@/components/ui/app-icon';
 import type { Patient } from '@/database';
 import { useTheme } from '@/hooks/use-theme';
+import { formatAge, getPatientAge } from '@/utils/patient-identity';
 
 const AVATAR_COLORS = [
   '#036259',
@@ -49,8 +50,14 @@ function getCardRadiusStyle(isFirst: boolean, isLast: boolean): ViewStyle {
   return { borderRadius: 6 };
 }
 
+function formatLesionCount(count: number): string {
+  return count === 1 ? '1 lesão' : `${count} lesões`;
+}
+
 export interface ContactCardItemProps {
   patient: Patient;
+  /** Lesão que fez o paciente aparecer na busca (quando não foi achado pelo nome/ID). */
+  matchedLesion?: string | null;
   isFirst: boolean;
   isLast: boolean;
   onPress: () => void;
@@ -60,6 +67,7 @@ export interface ContactCardItemProps {
 
 export function ContactCardItem({
   patient,
+  matchedLesion = null,
   isFirst,
   isLast,
   onPress,
@@ -70,6 +78,16 @@ export function ContactCardItem({
   const avatarBg = getAvatarColor(patient);
   const initial = patient.name.trim().charAt(0).toUpperCase() || '?';
   const radiusStyle = getCardRadiusStyle(isFirst, isLast);
+
+  const metaParts: string[] = [];
+  const ageLabel = formatAge(getPatientAge(patient));
+  if (ageLabel) metaParts.push(ageLabel);
+  if (matchedLesion) {
+    metaParts.push(`Lesão: ${matchedLesion}`);
+  } else if (patient.lesionCount > 0) {
+    metaParts.push(formatLesionCount(patient.lesionCount));
+  }
+  const metaLabel = metaParts.join(' · ');
 
   return (
     <View style={[styles.rowOuter, !isLast && styles.rowGap]}>
@@ -110,6 +128,15 @@ export function ContactCardItem({
               #{patient.medicalRecord}
             </ThemedText>
           </View>
+          {metaLabel.length > 0 && (
+            <ThemedText
+              type="small"
+              style={[styles.metaLine, { color: theme.textSecondary }]}
+              numberOfLines={1}
+            >
+              {metaLabel}
+            </ThemedText>
+          )}
         </View>
 
         {onToggleFavorite ? (
@@ -190,6 +217,10 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     opacity: 0.85,
     fontVariant: ['tabular-nums'],
+  },
+  metaLine: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   actionButton: {
     width: 34,

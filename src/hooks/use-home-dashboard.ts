@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
 
+import { mapRowToPatient } from '@/database';
 import type { Patient } from '@/database';
 import type { PatientRow } from '@/database/types/patient';
 
@@ -83,25 +84,6 @@ export function isSameLocalDay(a: Date, b: Date): boolean {
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate()
   );
-}
-
-function mapPatientRow(row: PatientRow): Patient {
-  return {
-    id: row.id,
-    name: row.name,
-    medicalRecord: row.medical_record,
-    phone: row.phone ?? null,
-    dob: row.dob,
-    sector: row.sector,
-    diagnosis: row.diagnosis,
-    notes: row.notes,
-    avatarUri: row.avatar_uri,
-    consent: row.consent === 1,
-    isFavorite: row.is_favorite === 1,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    lastActivityAt: row.last_activity_at ?? row.updated_at,
-  };
 }
 
 export function useHomeDashboard() {
@@ -249,12 +231,12 @@ export function useHomeDashboard() {
       setData({
         todayPatients,
         recentSessions: sessions.slice(0, 10),
-        favoritePatients: favoriteRows.map(mapPatientRow),
+        favoritePatients: favoriteRows.map(mapRowToPatient),
         totalPatients: statsRow?.total_patients ?? 0,
         totalPhotos: statsRow?.total_photos ?? 0,
         photosTodayCount,
         pendingConsentCount: statsRow?.pending_consent ?? 0,
-        firstPendingConsentPatient: pendingConsentRow ? mapPatientRow(pendingConsentRow) : null,
+        firstPendingConsentPatient: pendingConsentRow ? mapRowToPatient(pendingConsentRow) : null,
       });
     } catch (error) {
       console.error('Erro ao carregar painel inicial:', error);

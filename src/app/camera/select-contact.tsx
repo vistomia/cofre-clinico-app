@@ -17,19 +17,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BatchPhotosStrip } from '@/components/batch-photos-strip';
 import { ContactCardItem } from '@/components/contact-card-item';
+import { PatientIdentityFields } from '@/components/patient-identity-fields';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
 import { OutlinedTextField } from '@/components/ui/outlined-text-field';
 import { Spacing } from '@/constants/theme';
 import { useBatchCapture } from '@/context/batch-capture-context';
-import type { Patient } from '@/database';
+import { isDuplicateMedicalRecordError, type Patient } from '@/database';
+import { usePatientIdentityForm } from '@/hooks/use-patient-identity-form';
 import { usePatientRepository, usePatients } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
+import { searchPatients } from '@/utils/patient-identity';
 
 interface PickerContactEntry {
   rowKey: string;
   patient: Patient;
+  matchedLesion?: string | null;
 }
 
 interface PickerContactSection {
@@ -37,13 +41,6 @@ interface PickerContactSection {
   title: string;
   isFavorites?: boolean;
   data: PickerContactEntry[];
-}
-
-function formatBirthDate(value: string): string {
-  const digits = value.replace(/\D/g, '').slice(0, 8);
-  if (digits.length <= 2) return digits;
-  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
 }
 
 export default function SelectContactScreen() {
@@ -59,9 +56,8 @@ export default function SelectContactScreen() {
   // Modal de criação de novo contato
   const [isCreateModalVisible, setIsCreateModalVisible] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newMedicalRecord, setNewMedicalRecord] = useState('');
-  const [newDob, setNewDob] = useState('');
+  const identity = usePatientIdentityForm({ suggestRecord: true });
+  const resetIdentity = identity.reset;
   const [newSector, setNewSector] = useState('');
   const [newDiagnosis, setNewDiagnosis] = useState('');
   const [newNotes, setNewNotes] = useState('');
@@ -83,16 +79,27 @@ export default function SelectContactScreen() {
   }, [photos.length, router]);
 
   const groupedPatients = useMemo<PickerContactSection[]>(() => {
-    const query = searchQuery.trim().toLowerCase();
-    const filtered = query
-      ? patients.filter(
-          (p) =>
-            p.name.toLowerCase().includes(query) ||
-            p.medicalRecord.toLowerCase().includes(query)
-        )
-      : patients;
+    const query = searchQuery.trim();
 
-    const sorted = [...filtered].sort((a, b) => a.name.localeCompare(b.name));
+    // Com busca ativa: ranking único (ID exato, nome, lesão), igual à lista de pacientes.
+    if (query) {
+      const hits = searchPatients(patients, query);
+      if (hits.length === 0) return [];
+
+      return [
+        {
+          key: 'search',
+          title: hits.length === 1 ? '1 resultado' : `${hits.length} resultados`,
+          data: hits.map(({ patient, matchedLesion }) => ({
+            rowKey: `search_${patient.id}`,
+            patient,
+            matchedLesion,
+          })),
+        },
+      ];
+    }
+
+    const sorted = [...patients].sort((a, b) => a.name.localeCompare(b.name));
     const result: PickerContactSection[] = [];
 
     const favorites = sorted.filter((p) => p.isFavorite);
@@ -149,23 +156,23 @@ export default function SelectContactScreen() {
     const trimmedSearch = searchQuery.trim();
     const isNumericSearch = trimmedSearch.length > 0 && /^\d+$/.test(trimmedSearch);
 
-    setNewName(isNumericSearch ? '' : trimmedSearch);
-    setNewMedicalRecord(isNumericSearch ? trimmedSearch : '');
-    setNewDob('');
+    resetIdentity({
+      name: isNumericSearch ? '' : trimmedSearch,
+      medicalRecord: isNumericSearch ? trimmedSearch : '',
+    });
     setNewSector('');
     setNewDiagnosis('');
     setNewNotes('');
     setNewConsent(false);
     setIsCreateModalVisible(true);
-  }, [searchQuery]);
+  }, [resetIdentity, searchQuery]);
 
   const handleCloseCreateModal = useCallback(() => {
     if (isCreating) return;
     setIsCreateModalVisible(false);
   }, [isCreating]);
 
-  const isCreateFormValid =
-    newName.trim().length > 0 && newMedicalRecord.trim().length > 0 && newConsent;
+  const isCreateFormValid = identity.isValid && newConsent;
 
   const handleCreateContact = useCallback(async () => {
     if (!isCreateFormValid || isCreating) return;
@@ -173,9 +180,10 @@ export default function SelectContactScreen() {
     try {
       setIsCreating(true);
       const created = await patientRepository.create({
-        name: newName,
-        medicalRecord: newMedicalRecord,
-        dob: newDob,
+        name: identity.values.name,
+        medicalRecord: identity.values.medicalRecord,
+        age: identity.age,
+        dob: identity.values.dob,
         sector: newSector,
         diagnosis: newDiagnosis,
         notes: newNotes,
@@ -186,21 +194,30 @@ export default function SelectContactScreen() {
       await loadPatients();
       handleSelectContact(created);
     } catch (error) {
-      console.error('Erro ao criar novo contato:', error);
-      Alert.alert('Erro', 'Não foi possível criar o contato. Tente novamente.');
+      if (isDuplicateMedicalRecordError(error)) {
+        // Sem console.error: a mensagem contém o nome de outro paciente.
+        identity.reportDuplicateRecord(error.medicalRecord, error.existingPatientName);
+        Alert.alert(
+          'ID já cadastrado',
+          error.existingPatientName
+            ? `O ID ${error.medicalRecord} já pertence a ${error.existingPatientName}. Use outro ID.`
+            : `O ID ${error.medicalRecord} já pertence a outro paciente. Use outro ID.`
+        );
+      } else {
+        console.error('Erro ao criar novo contato:', error);
+        Alert.alert('Erro', 'Não foi possível criar o contato. Tente novamente.');
+      }
     } finally {
       setIsCreating(false);
     }
   }, [
     handleSelectContact,
+    identity,
     isCreateFormValid,
     isCreating,
     loadPatients,
     newConsent,
     newDiagnosis,
-    newDob,
-    newMedicalRecord,
-    newName,
     newNotes,
     newSector,
     patientRepository,
@@ -232,7 +249,7 @@ export default function SelectContactScreen() {
           <AppIcon name="magnifyingglass" size={18} color={theme.primary} />
           <TextInput
             style={[styles.searchInput, { color: theme.text }]}
-            placeholder="Pesquisar contato ou prontuário"
+            placeholder="Buscar por nome, ID ou lesão"
             placeholderTextColor={theme.textSecondary}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -278,6 +295,7 @@ export default function SelectContactScreen() {
         renderItem={({ item, index, section }) => (
           <ContactCardItem
             patient={item.patient}
+            matchedLesion={item.matchedLesion}
             isFirst={index === 0}
             isLast={index === section.data.length - 1}
             onPress={() => handleSelectContact(item.patient)}
@@ -393,36 +411,11 @@ export default function SelectContactScreen() {
               contentContainerStyle={styles.modalFormContent}
               keyboardShouldPersistTaps="handled"
             >
-              <OutlinedTextField
-                label="Nome completo"
-                required
-                value={newName}
-                onChangeText={setNewName}
-                autoCapitalize="words"
-                editable={!isCreating}
-                autoFocus={!newName}
+              <PatientIdentityFields
+                form={identity}
+                disabled={isCreating}
                 surfaceBackgroundColor={theme.background}
-              />
-
-              <OutlinedTextField
-                label="Prontuário"
-                required
-                value={newMedicalRecord}
-                onChangeText={setNewMedicalRecord}
-                keyboardType="numeric"
-                editable={!isCreating}
-                surfaceBackgroundColor={theme.background}
-              />
-
-              <OutlinedTextField
-                label="Data de nascimento"
-                leadingIcon="calendar"
-                value={newDob}
-                onChangeText={(text) => setNewDob(formatBirthDate(text))}
-                keyboardType="numeric"
-                maxLength={10}
-                editable={!isCreating}
-                surfaceBackgroundColor={theme.background}
+                autoFocusField={identity.values.name ? 'medicalRecord' : 'name'}
               />
 
               <OutlinedTextField
