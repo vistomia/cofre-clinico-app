@@ -24,6 +24,15 @@ export interface PhotoRow {
   created_at: string;
 }
 
+/** Foto com o nome da lesão (álbum) a que pertence, para o histórico do paciente. */
+export interface PatientHistoryPhoto extends Photo {
+  albumName: string;
+}
+
+export interface PatientHistoryPhotoRow extends PhotoRow {
+  album_name: string;
+}
+
 export interface CreatePhotoMetadata {
   description?: string | null;
   woundSize?: string | null;

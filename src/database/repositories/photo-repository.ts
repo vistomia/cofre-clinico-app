@@ -2,6 +2,8 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type {
   CreatePhotoMetadata,
+  PatientHistoryPhoto,
+  PatientHistoryPhotoRow,
   Photo,
   PhotoRow,
   UpdatePhotoDetailsInput,
@@ -10,6 +12,8 @@ import { touchPatientActivityByPhoto } from '../activity';
 
 export interface PhotoRepository {
   listByAlbum(albumId: number): Promise<Photo[]>;
+  /** Todas as fotos ativas do paciente (de todas as lesões), da mais antiga para a mais recente. */
+  listByPatient(patientId: number): Promise<PatientHistoryPhoto[]>;
   findById(id: number): Promise<Photo | null>;
   create(albumId: number, uri: string, metadata?: CreatePhotoMetadata): Promise<Photo>;
   updateDescription(id: number, description: string): Promise<Photo | null>;
@@ -50,6 +54,21 @@ export function createPhotoRepository(db: SQLiteDatabase): PhotoRepository {
         [albumId]
       );
       return rows.map(mapRowToPhoto);
+    },
+
+    async listByPatient(patientId: number): Promise<PatientHistoryPhoto[]> {
+      const rows = await db.getAllAsync<PatientHistoryPhotoRow>(
+        `SELECT p.id, p.album_id, p.uri, p.description, p.wound_size, p.width, p.height,
+                p.file_size, p.camera_info, p.created_at, a.name AS album_name
+         FROM photos p
+         JOIN albums a ON a.id = p.album_id
+         JOIN patients pt ON pt.id = a.patient_id
+         WHERE pt.id = ? AND pt.trashed_at IS NULL
+           AND a.trashed_at IS NULL AND p.trashed_at IS NULL
+         ORDER BY p.created_at ASC, p.id ASC`,
+        [patientId]
+      );
+      return rows.map((row) => ({ ...mapRowToPhoto(row), albumName: row.album_name }));
     },
 
     async findById(id: number): Promise<Photo | null> {

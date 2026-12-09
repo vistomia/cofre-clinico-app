@@ -194,6 +194,7 @@ export default function PatientDetailScreen() {
 
   const displayName = patient?.name ?? name ?? '';
   const displayMedicalRecord = patient?.medicalRecord ?? id ?? '';
+  const totalPhotoCount = albums.reduce((total, album) => total + album.photoCount, 0);
   const displayAge = patient ? formatAge(getPatientAge(patient)) : '';
 
   const filledInfoItems = useMemo(() => {
@@ -644,6 +645,45 @@ export default function PatientDetailScreen() {
                 </View>
               ))}
             </View>
+          </View>
+        )}
+
+        {/* Histórico: todas as fotos de todas as lesões, em ordem cronológica */}
+        {!loading && totalPhotoCount > 0 && (
+          <View style={styles.sectionBlock}>
+            <ThemedText type="smallBold" style={styles.sectionLabel}>
+              Histórico
+            </ThemedText>
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/patient/history',
+                  params: { patientId: String(patientId), patientName: displayName },
+                })
+              }
+              accessibilityRole="button"
+              accessibilityLabel="Abrir histórico de fotos do paciente"
+              style={({ pressed }) => [
+                styles.albumCard,
+                {
+                  borderRadius: 20,
+                  backgroundColor: pressed ? theme.backgroundSelected : theme.secondary,
+                },
+              ]}
+            >
+              <View style={[styles.albumIconCircle, { backgroundColor: `${theme.primary}18` }]}>
+                <AppIcon name="clock" size={20} color={theme.primary} />
+              </View>
+              <View style={styles.albumInfo}>
+                <ThemedText type="smallBold" style={styles.albumTitle} numberOfLines={1}>
+                  Histórico de fotos
+                </ThemedText>
+                <ThemedText type="small" style={styles.albumCount}>
+                  {totalPhotoCount} {totalPhotoCount === 1 ? 'foto' : 'fotos'} em ordem cronológica
+                </ThemedText>
+              </View>
+              <AppIcon name="chevron.right" size={18} color={theme.primary} />
+            </Pressable>
           </View>
         )}
 

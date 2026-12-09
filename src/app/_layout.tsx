@@ -126,6 +126,15 @@ function RootStack() {
         }}
       />
       <Stack.Screen
+        name="patient/history"
+        options={{
+          headerShown: true,
+          title: 'Histórico',
+          headerBackTitle: 'Voltar',
+          headerShadowVisible: false,
+        }}
+      />
+      <Stack.Screen
         name="album/[id]"
         options={{
           headerShown: true,

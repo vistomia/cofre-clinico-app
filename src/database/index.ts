@@ -30,7 +30,7 @@ export type {
   PatientSortOrder,
   UpdatePatientInput,
 } from './types/patient';
-export type { Photo } from './types/photo';
+export type { PatientHistoryPhoto, Photo } from './types/photo';
 export type { TrashItem, TrashItemType } from './types/trash';
 export type {
   CreatePhotoAnnotationInput,
