@@ -1,0 +1,99 @@
+RELATORIO DE IMPLEMENTACAO - COFRE CLINICO
+Data: 2026-12-09 | Branch: implementacao-bruno | Commit do codigo: 177e0c6
+
+RESUMO
+
+Foram feitas duas melhorias principais: criptografia local dos arquivos de
+imagem e campos estruturados para registrar uma lesao. Tambem foram ajustados
+o suporte web do SQLite e o acesso de desenvolvimento a Home.
+
+O QUE MUDOU
+
+1. Privacidade de imagens
+
+- Foi adicionada a dependencia expo-crypto ~58.0.9, compativel com Expo SDK 58;
+  package.json e package-lock.json foram atualizados.
+- Imagens salvas no mobile usam AES-GCM com chave AES de 256 bits.
+- A chave fica no SecureStore do dispositivo; nao e enviada a servidor.
+- Novos arquivos usam o formato versionado .enc1 e o contexto autenticado
+  "CofreClinico:image:v1". Alteracoes no arquivo fazem a validacao falhar.
+- Imagens antigas em claro sao migradas na inicializacao mobile. O formato
+  antigo .enc continua legivel para preservar compatibilidade.
+- SecureImage descriptografa para memoria durante a exibicao e usa cache em
+  memoria para imagens protegidas. Foi conectado ao dashboard, cartoes de
+  pacientes, detalhes de paciente/album/foto, comparacao e lixeira.
+
+2. Registro de lesao
+
+O album ligado ao paciente passou a funcionar como ficha da lesao. Ele guarda
+local anatomico, lateralidade e estado (em acompanhamento, cicatrizada ou
+encerrada), alem do nome e descricao que ja existiam.
+
+Os campos aparecem ao criar um album pela ficha do paciente ou durante a
+captura, podem ser editados na tela do album e sao mostrados nas listas. A
+migracao v12 adiciona as colunas ao banco existente. As fotos continuam ligadas
+ao album e mantem seu historico, medidas e anotacoes.
+
+3. Ambiente de desenvolvimento
+
+- metro.config.js habilita o asset WASM e os cabecalhos usados pelo SQLite web.
+- A tela inicial tem atalhos de desenvolvimento para acessar a Home e executar
+  o autoteste de criptografia. Eles nao substituem o login em producao.
+- O layout evita chamar SecureStore/biometria no navegador.
+- O cadastro agora redireciona para /(tabs), rota existente.
+- A web ajuda a testar interface e AES; camera, arquivos protegidos, SecureStore
+  e biometria continuam dependendo do aplicativo mobile.
+
+O QUE A CRIPTOGRAFIA COBRE
+
+Protege o conteudo do arquivo de imagem depois de salvo como .enc ou .enc1. A
+tag de autenticacao do AES-GCM detecta adulteracao. O AAD identifica o formato
+v1, mas nao vincula a foto ao ID de paciente/album.
+
+O QUE FICA FORA
+
+- Dados textuais do SQLite, incluindo prontuario, observacoes, medidas e URIs.
+- Fotos temporarias antes da confirmacao de salvamento.
+- Imagem descriptografada enquanto esta em memoria ou aparece na tela.
+- Dispositivo comprometido, capturas de tela e recuperacao da chave perdida.
+- Upload do paciente, servidor, sincronizacao, backup, SQLCipher e rotacao de
+  chave.
+
+Se houver arquivos cifrados mas a chave nao estiver no SecureStore, o app falha
+fechado; nao gera outra chave que nao conseguiria abrir as imagens antigas. A
+migracao atual tenta reverter falhas, mas banco e sistema de arquivos nao sao
+uma unica transacao. Por isso, migracoes devem ser testadas com dados
+descartaveis.
+
+TESTES E RESULTADOS
+
+- TypeScript: npx tsc --noEmit passou.
+- ESLint focalizado nos arquivos alterados de seguranca e lesao passou.
+- Autoteste web: AES-GCM/AAD e rejeicao de adulteracao passaram. O teste de
+  arquivo/Keychain exige app mobile.
+- CRUD manual web: paciente e lesao criados, editados, recarregados e reabertos;
+  os campos permaneceram salvos.
+- Dispositivo/emulador: nao validado, pois este ambiente nao tem ADB nem
+  emulador Android.
+- Lint global: ainda apresenta 137 erros e 8 avisos em diversas partes do
+  projeto, fora do escopo desta implementacao.
+
+O teste web pode ter deixado o paciente ficticio "Paciente Teste Lesao" no
+armazenamento local do navegador.
+
+TESTE MANUAL EM MOBILE
+
+1. Inicie o app com npx expo start e abra no Expo Go compativel com SDK 58 ou
+   em um emulador/dispositivo.
+2. Toque em "Testar protecao de imagens (dev)". No mobile, o resultado esperado
+   inclui a aprovacao do teste de arquivo local.
+3. Toque em "Acessar Home para testar (dev)" e crie um paciente de teste.
+4. Inicie uma sessao, capture uma foto e avance para selecionar o paciente.
+5. Crie o album/lesao, preencha local, lateralidade e estado, e salve a foto.
+6. Abra o album, confirme a imagem e os dados; feche e reabra o app para testar
+   que a chave continua disponivel e a imagem abre novamente.
+7. Teste migracao apenas em dispositivo/dataset descartavel com imagens antigas.
+
+Nao apague manualmente a chave nem teste migracao com dados importantes: sem a
+chave original, arquivos cifrados nao sao recuperaveis pelo app. O codigo foi
+commitado; esta atualizacao do relatorio ainda precisa ser commitada.

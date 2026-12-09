@@ -1,20 +1,21 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Image } from 'expo-image';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  Dimensions,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
+    ActivityIndicator,
+    Alert,
+    Dimensions,
+    KeyboardAvoidingView,
+    Modal,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { EMPTY_LESION_DETAILS, LesionFields, type LesionDetailsFormValue } from '@/components/lesion-fields';
+import { SecureImage } from '@/components/secure-image';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -22,6 +23,7 @@ import { Fab } from '@/components/ui/fab';
 import { OutlinedTextField } from '@/components/ui/outlined-text-field';
 import { Spacing } from '@/constants/theme';
 import type { Album, Photo } from '@/database';
+import { getLesionLateralityLabel, getLesionStatusLabel } from '@/database/types/album';
 import { useAlbumRepository } from '@/hooks/use-albums';
 import { usePhotoRepository } from '@/hooks/use-photos';
 import { useTheme } from '@/hooks/use-theme';
@@ -92,6 +94,7 @@ export default function AlbumDetailScreen() {
   const [editFocusField, setEditFocusField] = useState<'name' | 'description'>('name');
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [editLesionDetails, setEditLesionDetails] = useState<LesionDetailsFormValue>(EMPTY_LESION_DETAILS);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   const loadAlbumData = useCallback(async () => {
@@ -124,6 +127,13 @@ export default function AlbumDetailScreen() {
 
   const displayAlbumName = album?.name ?? name ?? `Álbum #${id ?? ''}`;
   const trimmedDescription = album?.description?.trim() ?? '';
+  const lesionSummary = album
+    ? [
+        album.anatomicalSite,
+        album.laterality !== 'unspecified' ? getLesionLateralityLabel(album.laterality) : null,
+        getLesionStatusLabel(album.status),
+      ].filter(Boolean).join(' • ')
+    : '';
   const isEditValid = editName.trim().length > 0;
 
   const handleOpenPhoto = useCallback(
@@ -276,9 +286,21 @@ export default function AlbumDetailScreen() {
       setEditFocusField(focusField);
       setEditName(album?.name ?? name ?? '');
       setEditDescription(album?.description ?? '');
+      setEditLesionDetails({
+        anatomicalSite: album?.anatomicalSite ?? '',
+        laterality: album?.laterality ?? 'unspecified',
+        status: album?.status ?? 'monitoring',
+      });
       setIsEditModalVisible(true);
     },
-    [album?.description, album?.name, name]
+    [
+      album?.anatomicalSite,
+      album?.description,
+      album?.laterality,
+      album?.name,
+      album?.status,
+      name,
+    ]
   );
 
   const handleCloseEditModal = useCallback(() => {
@@ -299,6 +321,7 @@ export default function AlbumDetailScreen() {
       const updated = await albumRepository.update(albumId, {
         name: editName,
         description: editDescription,
+        ...editLesionDetails,
       });
       if (updated) {
         setAlbum(updated);
@@ -310,7 +333,7 @@ export default function AlbumDetailScreen() {
     } finally {
       setIsSavingEdit(false);
     }
-  }, [albumId, albumRepository, editDescription, editName, isEditValid, isSavingEdit]);
+  }, [albumId, albumRepository, editDescription, editLesionDetails, editName, isEditValid, isSavingEdit]);
 
   const handleConfirmDeleteAlbum = useCallback(async () => {
     if (!Number.isFinite(albumId) || isDeletingAlbum) return;
@@ -462,6 +485,11 @@ export default function AlbumDetailScreen() {
             {patientName ? `${patientName} • ` : ''}
             {photos.length} {photos.length === 1 ? 'foto' : 'fotos'}
           </ThemedText>
+          {Boolean(lesionSummary) && (
+            <ThemedText type="small" style={[styles.lesionSummary, { color: theme.textSecondary }]}>
+              {lesionSummary}
+            </ThemedText>
+          )}
 
           <Pressable
             onPress={() => handleOpenEditModal('description')}
@@ -533,8 +561,8 @@ export default function AlbumDetailScreen() {
                           pressed && { opacity: 0.7 },
                         ]}
                       >
-                        <Image
-                          source={{ uri: photo.uri }}
+                        <SecureImage
+                          uri={photo.uri}
                           style={styles.photoImage}
                           contentFit="cover"
                           transition={150}
@@ -794,6 +822,13 @@ export default function AlbumDetailScreen() {
               surfaceBackgroundColor={theme.background}
             />
 
+            <LesionFields
+              value={editLesionDetails}
+              onChange={setEditLesionDetails}
+              disabled={isSavingEdit}
+              surfaceBackgroundColor={theme.background}
+            />
+
             <View style={styles.modalActions}>
               <Pressable
                 onPress={handleCloseEditModal}
@@ -845,6 +880,7 @@ const styles = StyleSheet.create({
   header: { marginBottom: Spacing.four },
   albumTitle: { marginBottom: Spacing.half },
   subtitle: { opacity: 0.8 },
+  lesionSummary: { marginTop: Spacing.one },
 
   descriptionPressable: {
     marginTop: Spacing.two,

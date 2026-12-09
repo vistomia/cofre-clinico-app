@@ -1,12 +1,17 @@
 import type { SQLiteBindValue, SQLiteDatabase } from 'expo-sqlite';
 
-import type { Album, AlbumRow, UpdateAlbumInput } from '../types/album';
 import { touchPatientActivity, touchPatientActivityByAlbum } from '../activity';
+import type { Album, AlbumRow, LesionDetailsInput, UpdateAlbumInput } from '../types/album';
 
 export interface AlbumRepository {
   listByPatient(patientId: number): Promise<Album[]>;
   findById(id: number): Promise<Album | null>;
-  create(patientId: number, name: string, description?: string | null): Promise<Album>;
+  create(
+    patientId: number,
+    name: string,
+    description?: string | null,
+    lesionDetails?: LesionDetailsInput
+  ): Promise<Album>;
   update(id: number, input: UpdateAlbumInput): Promise<Album | null>;
   delete(id: number): Promise<void>;
 }
@@ -23,6 +28,9 @@ function mapRowToAlbum(row: AlbumRow): Album {
     patientId: row.patient_id,
     name: row.name,
     description: row.description ?? null,
+    anatomicalSite: row.anatomical_site ?? null,
+    laterality: row.laterality ?? 'unspecified',
+    status: row.status ?? 'monitoring',
     createdAt: row.created_at,
     photoCount: row.photo_count ?? 0,
   };
@@ -37,6 +45,9 @@ export function createAlbumRepository(db: SQLiteDatabase): AlbumRepository {
           a.patient_id,
           a.name,
           a.description,
+          a.anatomical_site,
+          a.laterality,
+          a.status,
           a.created_at,
           COUNT(CASE WHEN p.trashed_at IS NULL THEN p.id END) AS photo_count
         FROM albums a
@@ -57,6 +68,9 @@ export function createAlbumRepository(db: SQLiteDatabase): AlbumRepository {
           a.patient_id,
           a.name,
           a.description,
+          a.anatomical_site,
+          a.laterality,
+          a.status,
           a.created_at,
           COUNT(CASE WHEN p.trashed_at IS NULL THEN p.id END) AS photo_count
         FROM albums a
@@ -72,7 +86,8 @@ export function createAlbumRepository(db: SQLiteDatabase): AlbumRepository {
     async create(
       patientId: number,
       name: string,
-      description?: string | null
+      description?: string | null,
+      lesionDetails: LesionDetailsInput = {}
     ): Promise<Album> {
       const trimmedName = name.trim();
       if (!trimmedName) {
@@ -82,8 +97,16 @@ export function createAlbumRepository(db: SQLiteDatabase): AlbumRepository {
       let albumId = 0;
       await db.withTransactionAsync(async () => {
         const result = await db.runAsync(
-          'INSERT INTO albums (patient_id, name, description) VALUES (?, ?, ?)',
-          [patientId, trimmedName, normalizeOptionalText(description)]
+          `INSERT INTO albums (patient_id, name, description, anatomical_site, laterality, status)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [
+            patientId,
+            trimmedName,
+            normalizeOptionalText(description),
+            normalizeOptionalText(lesionDetails.anatomicalSite),
+            lesionDetails.laterality ?? 'unspecified',
+            lesionDetails.status ?? 'monitoring',
+          ]
         );
         albumId = result.lastInsertRowId;
         await touchPatientActivity(db, patientId);
@@ -113,6 +136,18 @@ export function createAlbumRepository(db: SQLiteDatabase): AlbumRepository {
       if (input.description !== undefined) {
         fields.push('description = ?');
         values.push(normalizeOptionalText(input.description));
+      }
+      if (input.anatomicalSite !== undefined) {
+        fields.push('anatomical_site = ?');
+        values.push(normalizeOptionalText(input.anatomicalSite));
+      }
+      if (input.laterality !== undefined) {
+        fields.push('laterality = ?');
+        values.push(input.laterality);
+      }
+      if (input.status !== undefined) {
+        fields.push('status = ?');
+        values.push(input.status);
       }
 
       if (fields.length === 0) {

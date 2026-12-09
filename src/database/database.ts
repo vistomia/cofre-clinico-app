@@ -1,5 +1,7 @@
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 
+import { migrateLegacyImages } from '@/services/image-encryption';
+
 import { runMigrations } from './migrations';
 
 export const DATABASE_NAME = 'cofre_clinico.db';
@@ -17,6 +19,7 @@ export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
   `);
 
   await runMigrations(db);
+  await migrateLegacyImages(db);
 }
 
 /**

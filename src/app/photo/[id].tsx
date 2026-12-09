@@ -1,39 +1,40 @@
-import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, type ImageLoadEventData } from 'expo-image';
+import { type ImageLoadEventData } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
+    ActivityIndicator,
+    Alert,
+    FlatList,
+    KeyboardAvoidingView,
+    Modal,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    useWindowDimensions,
+    View,
+    type NativeScrollEvent,
+    type NativeSyntheticEvent,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
+    useAnimatedStyle,
+    useSharedValue,
+    withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { PhotoAnnotationModal } from '@/components/photo-annotation-modal';
 import {
-  computeContainedImageRect,
-  PhotoAnnotationsOverlay,
+    computeContainedImageRect,
+    PhotoAnnotationsOverlay,
 } from '@/components/photo-annotations-overlay';
+import { SecureImage } from '@/components/secure-image';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppPalette, Spacing } from '@/constants/theme';
 import type { Album, Photo, PhotoAnnotation } from '@/database';
@@ -422,8 +423,8 @@ function ZoomablePhotoSlide({
     <GestureDetector gesture={gesture}>
       <View style={[styles.slide, { width, height }]}>
         <Animated.View style={[styles.fullImage, animatedImageStyle]}>
-          <Image
-            source={{ uri }}
+          <SecureImage
+            uri={uri}
             style={styles.fullImage}
             contentFit="contain"
             transition={120}

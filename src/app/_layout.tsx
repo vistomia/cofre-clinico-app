@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { View } from 'react-native';
-import { DefaultTheme, Stack, ThemeProvider, useRouter, useSegments } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
 import * as LocalAuthentication from 'expo-local-authentication';
+import { DefaultTheme, Stack, ThemeProvider, useRouter, useSegments } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
+import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider } from 'expo-sqlite';
+import { useCallback, useEffect, useState } from 'react';
+import { Platform, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { AppLockScreen } from '@/components/app-lock-screen';
@@ -41,7 +41,7 @@ function RootStack() {
     authenticationError,
     authenticateToUnlock,
     registerUserActivity,
-  } = useAppLock({ enabled: !showSplash && isAuthenticated });
+  } = useAppLock({ enabled: Platform.OS !== 'web' && !showSplash && isAuthenticated });
 
   const handleUsePin = useCallback(() => {
     logout();
@@ -59,7 +59,7 @@ function RootStack() {
   }, []);
 
   useEffect(() => {
-    if (showSplash || isAuthenticated) return;
+    if (showSplash || isAuthenticated || Platform.OS === 'web') return;
 
     const solicitarBiometriaInicial = async () => {
       try {

@@ -1,29 +1,30 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image, type ImageLoadEventData } from 'expo-image';
+import { type ImageLoadEventData } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
+    ActivityIndicator,
+    Alert,
+    Pressable,
+    StyleSheet,
+    Text,
+    useWindowDimensions,
+    View,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
+    useAnimatedStyle,
+    useSharedValue,
+    withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import {
-  computeContainedImageRect,
-  PhotoAnnotationsOverlay,
+    computeContainedImageRect,
+    PhotoAnnotationsOverlay,
 } from '@/components/photo-annotations-overlay';
+import { SecureImage } from '@/components/secure-image';
 import { AppIcon } from '@/components/ui/app-icon';
 import { Spacing } from '@/constants/theme';
 import type { Photo, PhotoAnnotation } from '@/database';
@@ -577,8 +578,8 @@ export default function PhotoCompareScreen() {
               {/* Camada de fundo: imagem da DIREITA (Depois) */}
               <View style={[styles.imageFrame, { width, height }]}>
                 <Animated.View style={[styles.imageFrame, { width, height }, rightImageStyle]}>
-                  <Image
-                    source={{ uri: rightPhoto.uri }}
+                  <SecureImage
+                    uri={rightPhoto.uri}
                     style={StyleSheet.absoluteFill}
                     contentFit="contain"
                     onLoad={(event) => handleImageLoad(rightPhoto.id, event)}
@@ -596,8 +597,8 @@ export default function PhotoCompareScreen() {
               {/* Camada recortada à esquerda do separador: imagem da ESQUERDA (Antes) */}
               <Animated.View style={[styles.leftClipContainer, leftClipStyle]}>
                 <Animated.View style={[styles.imageFrame, { width, height }, leftImageStyle]}>
-                  <Image
-                    source={{ uri: leftPhoto.uri }}
+                  <SecureImage
+                    uri={leftPhoto.uri}
                     style={StyleSheet.absoluteFill}
                     contentFit="contain"
                     onLoad={(event) => handleImageLoad(leftPhoto.id, event)}

@@ -1,6 +1,6 @@
-import { Image } from 'expo-image';
 import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
+import { SecureImage } from '@/components/secure-image';
 import { ThemedText } from '@/components/themed-text';
 import { AppIcon } from '@/components/ui/app-icon';
 import type { Patient } from '@/database';
@@ -85,8 +85,8 @@ export function ContactCardItem({
       >
         <View style={[styles.avatarCircle, { backgroundColor: avatarBg }]}>
           {patient.avatarUri ? (
-            <Image
-              source={{ uri: patient.avatarUri }}
+            <SecureImage
+              uri={patient.avatarUri}
               style={styles.avatarImage}
               contentFit="cover"
             />

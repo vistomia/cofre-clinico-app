@@ -1,26 +1,26 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  View,
-  type ViewStyle,
+    ActivityIndicator,
+    Pressable,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    View,
+    type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SecureImage } from '@/components/secure-image';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
 import { BottomTabInset, Spacing } from '@/constants/theme';
 import {
-  isSameLocalDay,
-  useHomeDashboard,
-  type ClinicalSessionSummary,
-  type TodayAttendedPatient,
+    isSameLocalDay,
+    useHomeDashboard,
+    type ClinicalSessionSummary,
+    type TodayAttendedPatient,
 } from '@/hooks/use-home-dashboard';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -192,8 +192,8 @@ export default function HomeScreen() {
         >
           <View style={[styles.avatarCircle, { backgroundColor: `${theme.primary}1F` }]}>
             {item.patientAvatarUri ? (
-              <Image
-                source={{ uri: item.patientAvatarUri }}
+              <SecureImage
+                uri={item.patientAvatarUri}
                 style={styles.avatarImage}
                 contentFit="cover"
               />
@@ -269,7 +269,7 @@ export default function HomeScreen() {
         >
           <View style={styles.sessionThumbBox}>
             {coverUri ? (
-              <Image source={{ uri: coverUri }} style={styles.sessionThumbImage} contentFit="cover" />
+              <SecureImage uri={coverUri} style={styles.sessionThumbImage} contentFit="cover" />
             ) : (
               <AppIcon name="photo.stack" size={22} color={theme.primary} />
             )}
@@ -523,8 +523,8 @@ export default function HomeScreen() {
                 >
                   <View style={[styles.favoriteAvatar, { backgroundColor: `${theme.primary}1F` }]}>
                     {patient.avatarUri ? (
-                      <Image
-                        source={{ uri: patient.avatarUri }}
+                      <SecureImage
+                        uri={patient.avatarUri}
                         style={styles.avatarImage}
                         contentFit="cover"
                       />

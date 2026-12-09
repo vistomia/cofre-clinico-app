@@ -1,18 +1,18 @@
-import React, { useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useRouter } from 'expo-router';
+import * as SecureStore from 'expo-secure-store';
+import { useState } from 'react';
 import {
-  Alert,
-  Image,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
+    Alert,
+    Image,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
-import * as SecureStore from 'expo-secure-store';
 
 import { AppPalette } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
@@ -58,7 +58,7 @@ export default function CadastroScreen() {
             text: 'Acessar Cofre',
             onPress: () => {
               login();
-              router.replace('/main');
+              router.replace('/(tabs)');
             },
           },
         ]

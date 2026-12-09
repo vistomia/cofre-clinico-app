@@ -1,25 +1,26 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Linking,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-  type ViewStyle,
+    ActivityIndicator,
+    Alert,
+    KeyboardAvoidingView,
+    Linking,
+    Modal,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    View,
+    type ViewStyle,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ClinicalCamera } from '@/components/clinical-camera';
+import { EMPTY_LESION_DETAILS, LesionFields, type LesionDetailsFormValue } from '@/components/lesion-fields';
+import { SecureImage } from '@/components/secure-image';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
@@ -27,6 +28,7 @@ import { Fab } from '@/components/ui/fab';
 import { OutlinedTextField } from '@/components/ui/outlined-text-field';
 import { Spacing } from '@/constants/theme';
 import type { Album, Patient } from '@/database';
+import { getLesionLateralityLabel, getLesionStatusLabel } from '@/database/types/album';
 import { useAlbumRepository } from '@/hooks/use-albums';
 import { usePatientRepository } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
@@ -84,6 +86,13 @@ interface AlbumRowProps {
 
 function AlbumRow({ album, isFirst, isLast, theme, onPress }: AlbumRowProps) {
   const radiusStyle = getSegmentedRadius(isFirst, isLast);
+  const lesionSummary = [
+    album.anatomicalSite,
+    album.laterality !== 'unspecified' ? getLesionLateralityLabel(album.laterality) : null,
+    getLesionStatusLabel(album.status),
+  ]
+    .filter(Boolean)
+    .join(' • ');
 
   return (
     <View style={!isLast && styles.segmentedGap}>
@@ -114,6 +123,9 @@ function AlbumRow({ album, isFirst, isLast, theme, onPress }: AlbumRowProps) {
               {album.description?.trim()}
             </ThemedText>
           )}
+          <ThemedText type="small" style={[styles.albumMeta, { color: theme.textSecondary }]} numberOfLines={1}>
+            {lesionSummary}
+          </ThemedText>
           <ThemedText type="small" style={styles.albumCount}>
             {album.photoCount} {album.photoCount === 1 ? 'foto' : 'fotos'}
           </ThemedText>
@@ -144,6 +156,7 @@ export default function PatientDetailScreen() {
   const [isCreateAlbumVisible, setIsCreateAlbumVisible] = useState(false);
   const [newAlbumName, setNewAlbumName] = useState('');
   const [newAlbumDescription, setNewAlbumDescription] = useState('');
+  const [newLesionDetails, setNewLesionDetails] = useState<LesionDetailsFormValue>(EMPTY_LESION_DETAILS);
   const [isCreatingAlbum, setIsCreatingAlbum] = useState(false);
 
   // Modal de edição do contato
@@ -255,6 +268,7 @@ export default function PatientDetailScreen() {
   const handleOpenCreateAlbum = () => {
     setNewAlbumName('');
     setNewAlbumDescription('');
+    setNewLesionDetails(EMPTY_LESION_DETAILS);
     setIsCreateAlbumVisible(true);
   };
 
@@ -263,6 +277,7 @@ export default function PatientDetailScreen() {
     setIsCreateAlbumVisible(false);
     setNewAlbumName('');
     setNewAlbumDescription('');
+    setNewLesionDetails(EMPTY_LESION_DETAILS);
   };
 
   const isAlbumNameValid = newAlbumName.trim().length > 0;
@@ -273,12 +288,13 @@ export default function PatientDetailScreen() {
 
     try {
       setIsCreatingAlbum(true);
-      await albumRepository.create(patientId, trimmedName, newAlbumDescription);
+      await albumRepository.create(patientId, trimmedName, newAlbumDescription, newLesionDetails);
       const updatedAlbums = await albumRepository.listByPatient(patientId);
       setAlbums(updatedAlbums);
       setIsCreateAlbumVisible(false);
       setNewAlbumName('');
       setNewAlbumDescription('');
+      setNewLesionDetails(EMPTY_LESION_DETAILS);
     } catch (error) {
       console.error('Erro ao criar álbum:', error);
       Alert.alert('Erro', 'Não foi possível criar um novo álbum.');
@@ -545,8 +561,8 @@ export default function PatientDetailScreen() {
             ]}
           >
             {patient?.avatarUri ? (
-              <Image
-                source={{ uri: patient.avatarUri }}
+              <SecureImage
+                uri={patient.avatarUri}
                 style={styles.avatarImage}
                 contentFit="cover"
               />
@@ -898,6 +914,13 @@ export default function PatientDetailScreen() {
               surfaceBackgroundColor={theme.background}
             />
 
+            <LesionFields
+              value={newLesionDetails}
+              onChange={setNewLesionDetails}
+              disabled={isCreatingAlbum}
+              surfaceBackgroundColor={theme.background}
+            />
+
             <View style={styles.albumModalActions}>
               <Pressable
                 onPress={handleCloseCreateAlbum}
@@ -945,8 +968,8 @@ export default function PatientDetailScreen() {
           <StatusBar style="light" />
 
           {patient?.avatarUri && (
-            <Image
-              source={{ uri: patient.avatarUri }}
+            <SecureImage
+              uri={patient.avatarUri}
               style={styles.avatarPreviewImage}
               contentFit="contain"
               transition={120}

@@ -1,26 +1,32 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
+    ActivityIndicator,
+    Alert,
+    KeyboardAvoidingView,
+    Modal,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    TextInput,
+    View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BatchPhotosStrip } from '@/components/batch-photos-strip';
+import {
+    EMPTY_LESION_DETAILS,
+    LesionFields,
+    type LesionDetailsFormValue,
+} from '@/components/lesion-fields';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
 import { Spacing } from '@/constants/theme';
 import { saveBatchPhotosToAlbum, useBatchCapture } from '@/context/batch-capture-context';
 import type { Album, Patient } from '@/database';
+import { getLesionLateralityLabel, getLesionStatusLabel } from '@/database/types/album';
 import { useAlbumRepository } from '@/hooks/use-albums';
 import { usePatientRepository } from '@/hooks/use-patients';
 import { usePhotoRepository } from '@/hooks/use-photos';
@@ -55,6 +61,7 @@ export default function SelectAlbumScreen() {
   const [isCreateModalVisible, setIsCreateModalVisible] = useState(false);
   const [newAlbumName, setNewAlbumName] = useState('');
   const [newAlbumDescription, setNewAlbumDescription] = useState('');
+  const [newLesionDetails, setNewLesionDetails] = useState<LesionDetailsFormValue>(EMPTY_LESION_DETAILS);
   const [isCreatingAlbum, setIsCreatingAlbum] = useState(false);
 
   // Evita navegação automática ao limpar o lote logo após salvar com sucesso
@@ -182,6 +189,7 @@ export default function SelectAlbumScreen() {
   const handleOpenCreateModal = useCallback((prefillFromSearch = false) => {
     setNewAlbumName(prefillFromSearch ? searchQuery.trim() : '');
     setNewAlbumDescription('');
+    setNewLesionDetails(EMPTY_LESION_DETAILS);
     setIsCreateModalVisible(true);
   }, [searchQuery]);
 
@@ -202,13 +210,15 @@ export default function SelectAlbumScreen() {
       const createdAlbum = await albumRepository.create(
         patientId,
         newAlbumName.trim(),
-        newAlbumDescription
+        newAlbumDescription,
+        newLesionDetails
       );
       setAlbums((current) => [createdAlbum, ...current]);
       setSelectedAlbumId(createdAlbum.id);
       setIsCreateModalVisible(false);
       setNewAlbumName('');
       setNewAlbumDescription('');
+      setNewLesionDetails(EMPTY_LESION_DETAILS);
 
       await executeSaveToAlbum(createdAlbum);
     } catch (error) {
@@ -224,6 +234,7 @@ export default function SelectAlbumScreen() {
     isNewAlbumValid,
     isSavingBatch,
     newAlbumDescription,
+    newLesionDetails,
     newAlbumName,
     patientId,
   ]);
@@ -399,6 +410,13 @@ export default function SelectAlbumScreen() {
             <View style={styles.albumsList}>
               {filteredAlbums.map((album) => {
                 const isSelected = album.id === selectedAlbumId;
+                const lesionSummary = [
+                  album.anatomicalSite,
+                  album.laterality !== 'unspecified'
+                    ? getLesionLateralityLabel(album.laterality)
+                    : null,
+                  getLesionStatusLabel(album.status),
+                ].filter(Boolean).join(' • ');
                 return (
                   <Pressable
                     key={album.id}
@@ -435,6 +453,13 @@ export default function SelectAlbumScreen() {
                           {album.description?.trim()}
                         </ThemedText>
                       )}
+                      <ThemedText
+                        type="small"
+                        style={[styles.albumDescription, { color: theme.textSecondary }]}
+                        numberOfLines={1}
+                      >
+                        {lesionSummary}
+                      </ThemedText>
                       <ThemedText
                         type="small"
                         style={[styles.albumCount, { color: theme.textSecondary }]}
@@ -552,7 +577,7 @@ export default function SelectAlbumScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <Pressable style={StyleSheet.absoluteFill} onPress={handleCloseCreateModal} />
-          <View
+          <ScrollView
             style={[
               styles.modalCard,
               {
@@ -560,6 +585,9 @@ export default function SelectAlbumScreen() {
                 borderColor: `${theme.text}18`,
               },
             ]}
+            contentContainerStyle={styles.modalCardContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
           >
             <View style={styles.modalHeader}>
               <ThemedText type="subtitle" style={styles.modalTitle}>
@@ -618,6 +646,13 @@ export default function SelectAlbumScreen() {
               />
             </View>
 
+            <LesionFields
+              value={newLesionDetails}
+              onChange={setNewLesionDetails}
+              disabled={isCreatingAlbum || isSavingBatch}
+              surfaceBackgroundColor={theme.background}
+            />
+
             <View style={styles.modalActions}>
               <Pressable
                 onPress={handleCloseCreateModal}
@@ -650,7 +685,7 @@ export default function SelectAlbumScreen() {
                 )}
               </Pressable>
             </View>
-          </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
     </ThemedView>
@@ -885,8 +920,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.55)',
   },
   modalCard: {
+    maxHeight: '90%',
     borderRadius: 20,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  modalCardContent: {
     padding: Spacing.four,
     gap: Spacing.three,
   },

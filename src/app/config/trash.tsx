@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useState } from 'react';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { Alert, FlatList, Image, Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SecureImage } from '@/components/secure-image';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -222,7 +223,7 @@ export default function TrashScreen() {
               style={({ pressed }) => [styles.tile, { backgroundColor: theme.secondary, borderColor: selected ? theme.primary : 'transparent' }, pressed && styles.pressed]}
             >
               {item.type === 'photo' && item.uri ? (
-                <Image source={{ uri: item.uri }} style={styles.tileImage} resizeMode="cover" />
+                <SecureImage uri={item.uri} style={styles.tileImage} contentFit="cover" />
               ) : (
                 <View style={[styles.iconTile, { backgroundColor: `${theme.primary}16` }]}>
                   <AppIcon name={item.type === 'patient' ? 'person' : 'folder'} size={28} color={theme.primary} />

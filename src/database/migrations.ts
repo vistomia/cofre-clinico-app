@@ -176,6 +176,19 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 12,
+    name: 'add_structured_lesion_details_to_albums',
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE albums ADD COLUMN anatomical_site TEXT;
+        ALTER TABLE albums ADD COLUMN laterality TEXT NOT NULL DEFAULT 'unspecified';
+        ALTER TABLE albums ADD COLUMN status TEXT NOT NULL DEFAULT 'monitoring';
+
+        CREATE INDEX IF NOT EXISTS idx_albums_status ON albums (status);
+      `);
+    },
+  },
 ];
 
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {

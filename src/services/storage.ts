@@ -1,17 +1,34 @@
+import { randomUUID } from 'expo-crypto';
 import * as FileSystem from 'expo-file-system/legacy';
 
-let fileSequence = 0;
-
-function gerarNomeArquivoUnico(prefixo: string): string {
-  fileSequence += 1;
-  const randomSuffix = Math.random().toString(36).slice(2, 8);
-  return `${prefixo}_${Date.now()}_${fileSequence}_${randomSuffix}.jpg`;
-}
+import { encryptImageFile, isEncryptedImageUri } from './image-encryption';
 
 async function garantirDiretorio(caminhoDiretorio: string): Promise<void> {
   const info = await FileSystem.getInfoAsync(caminhoDiretorio);
   if (!info.exists) {
     await FileSystem.makeDirectoryAsync(caminhoDiretorio, { intermediates: true });
+  }
+}
+
+function gerarNomeArquivoUnico(prefixo: string): string {
+  return `${prefixo}_${randomUUID()}.jpg.enc1`;
+}
+
+async function salvarImagemCriptografada(tempUri: string, diretorio: string, prefixo: string) {
+  if (!FileSystem.documentDirectory) {
+    throw new Error('Diretório privado do aplicativo indisponível.');
+  }
+
+  await garantirDiretorio(diretorio);
+  const caminhoFinal = `${diretorio}${gerarNomeArquivoUnico(prefixo)}`;
+
+  try {
+    await encryptImageFile(tempUri, caminhoFinal);
+    await FileSystem.deleteAsync(tempUri, { idempotent: true });
+    return caminhoFinal;
+  } catch (error) {
+    await FileSystem.deleteAsync(caminhoFinal, { idempotent: true }).catch(() => undefined);
+    throw error;
   }
 }
 
@@ -21,17 +38,7 @@ export async function salvarFotoPaciente(
 ): Promise<string> {
   try {
     const pastaPaciente = `${FileSystem.documentDirectory}pacientes/${pacienteUid}/`;
-    await garantirDiretorio(pastaPaciente);
-
-    const nomeArquivo = gerarNomeArquivoUnico('lesao');
-    const caminhoFinal = `${pastaPaciente}${nomeArquivo}`;
-
-    await FileSystem.moveAsync({
-      from: tempUri,
-      to: caminhoFinal,
-    });
-
-    return caminhoFinal;
+    return await salvarImagemCriptografada(tempUri, pastaPaciente, 'lesao');
   } catch (error) {
     console.error('Erro ao salvar foto no diretório do paciente:', error);
     throw error;
@@ -41,16 +48,7 @@ export async function salvarFotoPaciente(
 export async function salvarFotoRascunho(tempUri: string): Promise<string> {
   try {
     const pastaRascunhos = `${FileSystem.documentDirectory}rascunhos/`;
-    await garantirDiretorio(pastaRascunhos);
-
-    const caminhoRascunho = `${pastaRascunhos}${gerarNomeArquivoUnico('temp')}`;
-
-    await FileSystem.moveAsync({
-      from: tempUri,
-      to: caminhoRascunho,
-    });
-
-    return caminhoRascunho;
+    return await salvarImagemCriptografada(tempUri, pastaRascunhos, 'rascunho');
   } catch (error) {
     console.error('Erro ao salvar foto no diretório de rascunhos:', error);
     throw error;
@@ -63,17 +61,18 @@ export async function vincularRascunhoAoPaciente(
 ): Promise<string> {
   try {
     const pastaPaciente = `${FileSystem.documentDirectory}pacientes/${pacienteUid}/`;
+    if (!FileSystem.documentDirectory) {
+      throw new Error('Diretório privado do aplicativo indisponível.');
+    }
     await garantirDiretorio(pastaPaciente);
 
-    const nomeArquivo = gerarNomeArquivoUnico('lesao');
-    const caminhoFinal = `${pastaPaciente}${nomeArquivo}`;
+    if (isEncryptedImageUri(caminhoRascunho)) {
+      const caminhoFinal = `${pastaPaciente}${gerarNomeArquivoUnico('lesao')}`;
+      await FileSystem.moveAsync({ from: caminhoRascunho, to: caminhoFinal });
+      return caminhoFinal;
+    }
 
-    await FileSystem.moveAsync({
-      from: caminhoRascunho,
-      to: caminhoFinal,
-    });
-
-    return caminhoFinal;
+    return await salvarImagemCriptografada(caminhoRascunho, pastaPaciente, 'lesao');
   } catch (error) {
     console.error('Erro ao vincular foto de rascunho ao paciente:', error);
     throw error;
@@ -90,17 +89,7 @@ export async function salvarFotoAlbum(
     }
 
     const pastaAlbum = `${FileSystem.documentDirectory}albuns/${albumId}/`;
-    await garantirDiretorio(pastaAlbum);
-
-    const nomeArquivo = gerarNomeArquivoUnico('lesao');
-    const caminhoFinal = `${pastaAlbum}${nomeArquivo}`;
-
-    await FileSystem.moveAsync({
-      from: tempUri,
-      to: caminhoFinal,
-    });
-
-    return caminhoFinal;
+    return await salvarImagemCriptografada(tempUri, pastaAlbum, 'lesao');
   } catch (error) {
     console.error('Erro ao salvar foto no diretório seguro do álbum:', error);
     throw error;
@@ -117,18 +106,8 @@ export async function salvarAvatarPaciente(
     }
 
     const pastaAvatares = `${FileSystem.documentDirectory}avatares/`;
-    await garantirDiretorio(pastaAvatares);
-
     const prefixo = pacienteId !== undefined ? `avatar_${pacienteId}` : 'avatar';
-    const nomeArquivo = gerarNomeArquivoUnico(prefixo);
-    const caminhoFinal = `${pastaAvatares}${nomeArquivo}`;
-
-    await FileSystem.moveAsync({
-      from: tempUri,
-      to: caminhoFinal,
-    });
-
-    return caminhoFinal;
+    return await salvarImagemCriptografada(tempUri, pastaAvatares, prefixo);
   } catch (error) {
     console.error('Erro ao salvar foto de perfil do paciente:', error);
     throw error;
