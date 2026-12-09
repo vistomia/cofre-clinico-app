@@ -15,6 +15,8 @@ export interface PhotoRepository {
   updateDescription(id: number, description: string): Promise<Photo | null>;
   updateDetails(id: number, input: UpdatePhotoDetailsInput): Promise<Photo | null>;
   delete(id: number): Promise<void>;
+  deleteMany(ids: number[]): Promise<void>;
+  discard(id: number): Promise<void>;
 }
 
 const PHOTO_SELECT_COLUMNS =
@@ -41,7 +43,9 @@ export function createPhotoRepository(db: SQLiteDatabase): PhotoRepository {
       const rows = await db.getAllAsync<PhotoRow>(
         `SELECT ${PHOTO_SELECT_COLUMNS}
          FROM photos
-         WHERE album_id = ?
+         WHERE album_id = ? AND trashed_at IS NULL
+           AND EXISTS (SELECT 1 FROM albums a JOIN patients pt ON pt.id = a.patient_id
+                       WHERE a.id = photos.album_id AND a.trashed_at IS NULL AND pt.trashed_at IS NULL)
          ORDER BY created_at DESC, id DESC`,
         [albumId]
       );
@@ -50,7 +54,7 @@ export function createPhotoRepository(db: SQLiteDatabase): PhotoRepository {
 
     async findById(id: number): Promise<Photo | null> {
       const row = await db.getFirstAsync<PhotoRow>(
-        `SELECT ${PHOTO_SELECT_COLUMNS} FROM photos WHERE id = ?`,
+        `SELECT ${PHOTO_SELECT_COLUMNS} FROM photos WHERE id = ? AND trashed_at IS NULL`,
         [id]
       );
       return row ? mapRowToPhoto(row) : null;
@@ -110,10 +114,27 @@ export function createPhotoRepository(db: SQLiteDatabase): PhotoRepository {
     },
 
     async delete(id: number): Promise<void> {
+      await db.runAsync(
+        "UPDATE photos SET trashed_at = datetime('now'), trashed_by_parent = 0 WHERE id = ? AND trashed_at IS NULL",
+        [id]
+      );
+    },
+
+    async deleteMany(ids: number[]): Promise<void> {
+      const uniqueIds = Array.from(new Set(ids.filter((id) => Number.isInteger(id))));
+      if (uniqueIds.length === 0) return;
+      const placeholders = uniqueIds.map(() => '?').join(', ');
       await db.withTransactionAsync(async () => {
-        await touchPatientActivityByPhoto(db, id);
-        await db.runAsync('DELETE FROM photos WHERE id = ?', [id]);
+        await db.runAsync(
+          `UPDATE photos SET trashed_at = datetime('now'), trashed_by_parent = 0
+           WHERE trashed_at IS NULL AND id IN (${placeholders})`,
+          uniqueIds
+        );
       });
+    },
+
+    async discard(id: number): Promise<void> {
+      await db.runAsync('DELETE FROM photos WHERE id = ?', [id]);
     },
   };
 }

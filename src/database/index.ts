@@ -16,6 +16,7 @@ export {
   createPhotoRepository,
   type PhotoRepository,
 } from './repositories/photo-repository';
+export { createTrashRepository, type TrashRepository } from './repositories/trash-repository';
 export type { Album } from './types/album';
 export type {
   CreatePatientInput,
@@ -24,6 +25,7 @@ export type {
   UpdatePatientInput,
 } from './types/patient';
 export type { Photo } from './types/photo';
+export type { TrashItem, TrashItemType } from './types/trash';
 export type {
   CreatePhotoAnnotationInput,
   PhotoAnnotation,

@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
 import {
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -132,12 +134,53 @@ export default function ConfigScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const theme = useTheme();
   const router = useRouter();
+  const db = useSQLiteContext();
 
   const [retentionId, setRetentionId] = useState<RetentionOptionId>('30');
   const [customDays, setCustomDays] = useState(45);
   const [customDaysInput, setCustomDaysInput] = useState('45');
   const [isEditingCustom, setIsEditingCustom] = useState(false);
   const [isRetentionModalVisible, setIsRetentionModalVisible] = useState(false);
+
+  useEffect(() => {
+    let isActive = true;
+    void (async () => {
+      const [storedId, storedDays] = await Promise.all([
+        db.getFirstAsync<{ value: string }>("SELECT value FROM app_settings WHERE key = 'trash_retention_id'"),
+        db.getFirstAsync<{ value: string }>("SELECT value FROM app_settings WHERE key = 'trash_custom_days'"),
+      ]);
+      if (!isActive) return;
+      if (storedId && RETENTION_OPTIONS.some((option) => option.id === storedId.value)) {
+        setRetentionId(storedId.value as RetentionOptionId);
+      }
+      if (storedDays) {
+        const days = Number(storedDays.value);
+        if (Number.isFinite(days) && days >= 1 && days <= 3650) {
+          setCustomDays(days);
+          setCustomDaysInput(String(days));
+        }
+      }
+    })().catch((error) => console.error('Erro ao carregar retenção da lixeira:', error));
+    return () => { isActive = false; };
+  }, [db]);
+
+  const saveRetention = async (id: RetentionOptionId, days = customDays) => {
+    try {
+      await db.withTransactionAsync(async () => {
+        await db.runAsync(
+          "INSERT INTO app_settings (key, value) VALUES ('trash_retention_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+          [id]
+        );
+        await db.runAsync(
+          "INSERT INTO app_settings (key, value) VALUES ('trash_custom_days', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+          [String(days)]
+        );
+      });
+    } catch (error) {
+      console.error('Erro ao salvar retenção da lixeira:', error);
+      Alert.alert('Erro', 'Não foi possível salvar o prazo de retenção.');
+    }
+  };
 
   const selectedRetention =
     RETENTION_OPTIONS.find((item) => item.id === retentionId) ?? RETENTION_OPTIONS[2];
@@ -164,6 +207,7 @@ export default function ConfigScreen() {
     if (!isCustomDaysValid) return;
     setCustomDays(parsedCustomDays);
     setRetentionId('custom');
+    void saveRetention('custom', parsedCustomDays);
     setIsEditingCustom(false);
     setIsRetentionModalVisible(false);
   };
@@ -212,7 +256,9 @@ export default function ConfigScreen() {
               onPress={() =>
                 router.push({
                   pathname: '/config/trash',
-                  params: { retention: resolvedRetentionLabel },
+                  params: {
+                    retention: retentionId === 'never' ? 'never' : retentionId === 'custom' ? String(customDays) : retentionId,
+                  },
                 })
               }
             />
@@ -342,6 +388,7 @@ export default function ConfigScreen() {
                           } else {
                             setIsEditingCustom(false);
                             setRetentionId(option.id);
+                            void saveRetention(option.id);
                             setIsRetentionModalVisible(false);
                           }
                         }}

@@ -127,6 +127,7 @@ export function useHomeDashboard() {
           FROM photos ph
           INNER JOIN albums a ON a.id = ph.album_id
           INNER JOIN patients pt ON pt.id = a.patient_id
+          WHERE ph.trashed_at IS NULL AND a.trashed_at IS NULL AND pt.trashed_at IS NULL
           ORDER BY ph.created_at DESC, ph.id DESC
           LIMIT 120`
         ),
@@ -136,19 +137,20 @@ export function useHomeDashboard() {
           pending_consent: number;
         }>(
           `SELECT
-            (SELECT COUNT(*) FROM patients) AS total_patients,
-            (SELECT COUNT(*) FROM photos) AS total_photos,
-            (SELECT COUNT(*) FROM patients WHERE consent = 0) AS pending_consent`
+            (SELECT COUNT(*) FROM patients WHERE trashed_at IS NULL) AS total_patients,
+            (SELECT COUNT(*) FROM photos ph JOIN albums a ON a.id = ph.album_id JOIN patients pt ON pt.id = a.patient_id
+             WHERE ph.trashed_at IS NULL AND a.trashed_at IS NULL AND pt.trashed_at IS NULL) AS total_photos,
+            (SELECT COUNT(*) FROM patients WHERE consent = 0 AND trashed_at IS NULL) AS pending_consent`
         ),
         db.getAllAsync<PatientRow>(
           `SELECT * FROM patients
-           WHERE is_favorite = 1
+           WHERE is_favorite = 1 AND trashed_at IS NULL
            ORDER BY name COLLATE NOCASE ASC
            LIMIT 10`
         ),
         db.getFirstAsync<PatientRow>(
           `SELECT * FROM patients
-           WHERE consent = 0
+           WHERE consent = 0 AND trashed_at IS NULL
            ORDER BY created_at DESC
            LIMIT 1`
         ),

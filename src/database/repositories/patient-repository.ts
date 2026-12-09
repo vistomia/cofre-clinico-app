@@ -45,35 +45,28 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
   return {
     async list(search?: string, sortOrder: PatientSortOrder = 'name'): Promise<Patient[]> {
       const trimmedSearch = search?.trim();
-      const searchClause = trimmedSearch
-        ? 'WHERE p.name LIKE ? COLLATE NOCASE OR p.medical_record LIKE ? COLLATE NOCASE'
-        : '';
-      const orderClause = sortOrder === 'recent'
-        ? 'last_activity_at DESC, p.name COLLATE NOCASE ASC'
-        : 'p.name COLLATE NOCASE ASC';
+
+      if (trimmedSearch) {
+        const pattern = `%${trimmedSearch}%`;
+        const rows = await db.getAllAsync<PatientRow>(
+          `SELECT * FROM patients
+           WHERE trashed_at IS NULL AND (name LIKE ? COLLATE NOCASE
+              OR medical_record LIKE ? COLLATE NOCASE)
+           ORDER BY name COLLATE NOCASE ASC`,
+          [pattern, pattern]
+        );
+        return rows.map(mapRowToPatient);
+      }
+
       const rows = await db.getAllAsync<PatientRow>(
-        `SELECT p.*,
-                MAX(
-                  p.updated_at,
-                  COALESCE((SELECT MAX(a.created_at) FROM albums a WHERE a.patient_id = p.id), p.updated_at),
-                  COALESCE((
-                    SELECT MAX(ph.created_at)
-                    FROM photos ph
-                    INNER JOIN albums a ON a.id = ph.album_id
-                    WHERE a.patient_id = p.id
-                  ), p.updated_at)
-                ) AS last_activity_at
-         FROM patients p
-         ${searchClause}
-         ORDER BY ${orderClause}`,
-        trimmedSearch ? [`%${trimmedSearch}%`, `%${trimmedSearch}%`] : []
+        'SELECT * FROM patients WHERE trashed_at IS NULL ORDER BY name COLLATE NOCASE ASC'
       );
       return rows.map(mapRowToPatient);
     },
 
     async findById(id: number): Promise<Patient | null> {
       const row = await db.getFirstAsync<PatientRow>(
-        'SELECT * FROM patients WHERE id = ?',
+        'SELECT * FROM patients WHERE id = ? AND trashed_at IS NULL',
         [id]
       );
       return row ? mapRowToPatient(row) : null;
@@ -179,7 +172,20 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
     },
 
     async delete(id: number): Promise<void> {
-      await db.runAsync('DELETE FROM patients WHERE id = ?', [id]);
+      await db.withTransactionAsync(async () => {
+        await db.runAsync(
+          "UPDATE photos SET trashed_at = datetime('now'), trashed_by_parent = 1 WHERE trashed_at IS NULL AND album_id IN (SELECT id FROM albums WHERE patient_id = ?)",
+          [id]
+        );
+        await db.runAsync(
+          "UPDATE albums SET trashed_at = datetime('now'), trashed_by_parent = 1 WHERE trashed_at IS NULL AND patient_id = ?",
+          [id]
+        );
+        await db.runAsync(
+          "UPDATE patients SET trashed_at = datetime('now'), trashed_by_parent = 0 WHERE id = ? AND trashed_at IS NULL",
+          [id]
+        );
+      });
     },
   };
 }

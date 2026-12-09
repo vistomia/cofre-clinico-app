@@ -1,17 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { DefaultTheme, ThemeProvider } from 'expo-router';
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { View } from 'react-native';
+import { DefaultTheme, Stack, ThemeProvider, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import { SQLiteProvider } from 'expo-sqlite';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { AppLockScreen } from '@/components/app-lock-screen';
 import { AppPalette } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/auth-context';
 import { BatchCaptureProvider } from '@/context/batch-capture-context';
 import { DATABASE_NAME, initializeDatabase } from '@/database';
+import { useAppLock } from '@/hooks/use-app-lock';
 import SplashScreenView from './splash';
 
 const AppNavigationTheme = {
@@ -31,9 +33,20 @@ SplashScreen.preventAutoHideAsync();
 
 function RootStack() {
   const [showSplash, setShowSplash] = useState(true);
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, isLocked, login, logout } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  const {
+    isAuthenticating,
+    authenticationError,
+    authenticateToUnlock,
+    registerUserActivity,
+  } = useAppLock({ enabled: !showSplash && isAuthenticated });
+
+  const handleUsePin = useCallback(() => {
+    logout();
+    router.replace('/login');
+  }, [logout, router]);
 
   useEffect(() => {
     SplashScreen.hideAsync();
@@ -72,7 +85,7 @@ function RootStack() {
     };
 
     solicitarBiometriaInicial();
-  }, [showSplash]);
+  }, [isAuthenticated, login, showSplash]);
 
   useEffect(() => {
     if (showSplash) return;
@@ -85,22 +98,23 @@ function RootStack() {
     if (!isAuthenticated && !inAuthGroup) {
       router.replace('/login-cadastro');
     }
-  }, [isAuthenticated, segments, showSplash]);
+  }, [isAuthenticated, router, segments, showSplash]);
 
   if (showSplash) {
     return <SplashScreenView />;
   }
 
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        headerTintColor: AppPalette.primary,
-        headerStyle: { backgroundColor: AppPalette.background },
-        headerTitleStyle: { color: AppPalette.text },
-        contentStyle: { backgroundColor: AppPalette.background },
-      }}
-    >
+    <View style={{ flex: 1 }} onTouchStartCapture={registerUserActivity}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          headerTintColor: AppPalette.primary,
+          headerStyle: { backgroundColor: AppPalette.background },
+          headerTitleStyle: { color: AppPalette.text },
+          contentStyle: { backgroundColor: AppPalette.background },
+        }}
+      >
       <Stack.Screen name="login-cadastro" />
       <Stack.Screen name="login" />
       <Stack.Screen name="cadastro" />
@@ -163,7 +177,15 @@ function RootStack() {
           headerShadowVisible: false,
         }}
       />
-    </Stack>
+      </Stack>
+      <AppLockScreen
+        visible={isLocked && isAuthenticated}
+        isAuthenticating={isAuthenticating}
+        authenticationError={authenticationError}
+        onAuthenticate={() => void authenticateToUnlock()}
+        onUsePin={handleUsePin}
+      />
+    </View>
   );
 }
 
