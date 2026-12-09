@@ -100,6 +100,7 @@ function mapPatientRow(row: PatientRow): Patient {
     isFavorite: row.is_favorite === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    lastActivityAt: row.last_activity_at ?? row.updated_at,
   };
 }
 

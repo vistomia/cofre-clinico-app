@@ -3,6 +3,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   Platform,
   Pressable,
   SectionList,
@@ -18,7 +19,7 @@ import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
 import { Fab } from '@/components/ui/fab';
 import { BottomTabInset, Spacing } from '@/constants/theme';
-import type { Patient } from '@/database';
+import type { Patient, PatientSortOrder } from '@/database';
 import { usePatients } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -34,6 +35,11 @@ interface ContactSection {
   data: ContactRowEntry[];
 }
 
+const SORT_OPTIONS: { id: PatientSortOrder; label: string; description: string }[] = [
+  { id: 'name', label: 'Nome (A–Z)', description: 'Ordem alfabética' },
+  { id: 'recent', label: 'Mais recentes', description: 'Última atividade primeiro' },
+];
+
 export default function ContactsScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const theme = useTheme();
@@ -41,12 +47,19 @@ export default function ContactsScreen() {
   const { patients, loading, loadPatients, updatePatient } = usePatients();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortOrder, setSortOrder] = useState<PatientSortOrder>('name');
+  const [isSortModalVisible, setIsSortModalVisible] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
-      loadPatients();
-    }, [loadPatients])
+      loadPatients(undefined, sortOrder);
+    }, [loadPatients, sortOrder])
   );
+
+  const handleSelectSortOrder = useCallback((nextSortOrder: PatientSortOrder) => {
+    setSortOrder(nextSortOrder);
+    setIsSortModalVisible(false);
+  }, []);
 
   const handleToggleFavorite = useCallback(
     async (patient: Patient) => {
@@ -70,8 +83,26 @@ export default function ContactsScreen() {
         )
       : patients;
 
-    const sorted = [...filtered].sort((a, b) => a.name.localeCompare(b.name));
+    const sorted = [...filtered].sort((a, b) => {
+      if (sortOrder === 'recent') {
+        const activityComparison = b.lastActivityAt.localeCompare(a.lastActivityAt);
+        if (activityComparison !== 0) return activityComparison;
+      }
+      return a.name.localeCompare(b.name);
+    });
     const result: ContactSection[] = [];
+
+    if (sortOrder === 'recent') {
+      result.push({
+        key: 'recent',
+        title: 'Atualizados recentemente',
+        data: sorted.map((patient) => ({
+          rowKey: `recent_${patient.id}`,
+          patient,
+        })),
+      });
+      return result;
+    }
 
     const favorites = sorted.filter((p) => p.isFavorite);
     if (favorites.length > 0) {
@@ -107,7 +138,10 @@ export default function ContactsScreen() {
     }
 
     return result;
-  }, [patients, searchQuery]);
+  }, [patients, searchQuery, sortOrder]);
+
+  const selectedSortLabel =
+    SORT_OPTIONS.find((option) => option.id === sortOrder)?.label ?? 'Nome (A–Z)';
 
   const bottomPadding = safeAreaInsets.bottom + BottomTabInset + 104;
 
@@ -145,6 +179,24 @@ export default function ContactsScreen() {
               <AppIcon name="xmark.circle.fill" size={18} color={theme.primary} />
             </Pressable>
           )}
+        </View>
+        <View style={styles.sortToolbar}>
+          <ThemedText type="small" style={{ color: theme.textSecondary }}>Ordenar por</ThemedText>
+          <Pressable
+            onPress={() => setIsSortModalVisible(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Ordenar pacientes: ${selectedSortLabel}`}
+            accessibilityHint="Abre as opções de ordenação"
+            style={({ pressed }) => [
+              styles.sortButton,
+              { backgroundColor: theme.secondary },
+              pressed && styles.pressed,
+            ]}
+          >
+            <AppIcon name="arrow.up.arrow.down" size={16} color={theme.primary} />
+            <ThemedText type="smallBold" style={{ color: theme.primary }}>{selectedSortLabel}</ThemedText>
+            <AppIcon name="chevron.down" size={15} color={theme.primary} />
+          </Pressable>
         </View>
       </View>
 
@@ -209,6 +261,83 @@ export default function ContactsScreen() {
         bottom={14}
         accessibilityLabel="Novo contato"
       />
+
+      <Modal
+        visible={isSortModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIsSortModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setIsSortModalVisible(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Fechar opções de ordenação"
+          />
+          <View
+            style={[
+              styles.modalSheet,
+              {
+                backgroundColor: theme.background,
+                borderColor: theme.secondary,
+                paddingBottom: Math.max(safeAreaInsets.bottom, Spacing.four),
+              },
+            ]}
+          >
+            <View style={[styles.modalHandle, { backgroundColor: theme.backgroundSelected }]} />
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleBlock}>
+                <ThemedText style={[styles.modalTitle, { color: theme.text }]}>Ordenar pacientes</ThemedText>
+                <ThemedText type="small" style={{ color: theme.textSecondary }}>
+                  Escolha como os contatos aparecem na lista.
+                </ThemedText>
+              </View>
+              <Pressable
+                onPress={() => setIsSortModalVisible(false)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Fechar"
+                style={[styles.modalCloseButton, { backgroundColor: theme.secondary }]}
+              >
+                <AppIcon name="xmark" size={16} color={theme.primary} />
+              </Pressable>
+            </View>
+            <View style={styles.sortOptions}>
+              {SORT_OPTIONS.map((option, index) => {
+                const isSelected = sortOrder === option.id;
+                return (
+                  <View key={option.id} style={index === 0 ? styles.optionGap : undefined}>
+                    <Pressable
+                      onPress={() => handleSelectSortOrder(option.id)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: isSelected }}
+                      style={({ pressed }) => [
+                        styles.sortOption,
+                        {
+                          backgroundColor: isSelected || pressed
+                            ? theme.backgroundSelected
+                            : theme.secondary,
+                        },
+                      ]}
+                    >
+                      <View style={styles.sortOptionText}>
+                        <ThemedText type="smallBold" style={{ color: theme.text }}>{option.label}</ThemedText>
+                        <ThemedText type="small" style={{ color: theme.textSecondary }}>{option.description}</ThemedText>
+                      </View>
+                      {isSelected && (
+                        <View style={[styles.selectedMark, { backgroundColor: theme.primary }]}>
+                          <AppIcon name="checkmark" size={13} color="#fff" />
+                        </View>
+                      )}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ThemedView>
   );
 }
@@ -234,6 +363,21 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 16,
     paddingVertical: 4,
+  },
+  sortToolbar: {
+    marginTop: 9,
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sortButton: {
+    minHeight: 34,
+    paddingHorizontal: 11,
+    borderRadius: 17,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
   },
   sectionList: {
     flex: 1,
@@ -263,5 +407,71 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.7,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(6, 26, 24, 0.48)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderTopWidth: 1,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    gap: 14,
+  },
+  modalHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  modalTitleBlock: {
+    flex: 1,
+  },
+  modalTitle: {
+    fontSize: 19,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  modalCloseButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sortOptions: {
+    paddingTop: 2,
+  },
+  optionGap: {
+    marginBottom: 6,
+  },
+  sortOption: {
+    minHeight: 60,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  sortOptionText: {
+    flex: 1,
+    gap: 2,
+  },
+  selectedMark: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

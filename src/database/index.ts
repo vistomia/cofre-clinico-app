@@ -21,6 +21,7 @@ export type { Album } from './types/album';
 export type {
   CreatePatientInput,
   Patient,
+  PatientSortOrder,
   UpdatePatientInput,
 } from './types/patient';
 export type { Photo } from './types/photo';

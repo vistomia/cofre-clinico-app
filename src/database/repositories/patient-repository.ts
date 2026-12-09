@@ -4,11 +4,12 @@ import type {
   CreatePatientInput,
   Patient,
   PatientRow,
+  PatientSortOrder,
   UpdatePatientInput,
 } from '../types/patient';
 
 export interface PatientRepository {
-  list(search?: string): Promise<Patient[]>;
+  list(search?: string, sortOrder?: PatientSortOrder): Promise<Patient[]>;
   findById(id: number): Promise<Patient | null>;
   create(input: CreatePatientInput): Promise<Patient>;
   update(id: number, input: UpdatePatientInput): Promise<Patient | null>;
@@ -36,12 +37,13 @@ function mapRowToPatient(row: PatientRow): Patient {
     isFavorite: row.is_favorite === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    lastActivityAt: row.last_activity_at ?? row.updated_at,
   };
 }
 
 export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
   return {
-    async list(search?: string): Promise<Patient[]> {
+    async list(search?: string, sortOrder: PatientSortOrder = 'name'): Promise<Patient[]> {
       const trimmedSearch = search?.trim();
 
       if (trimmedSearch) {
@@ -155,7 +157,10 @@ export function createPatientRepository(db: SQLiteDatabase): PatientRepository {
         return this.findById(id);
       }
 
-      fields.push("updated_at = datetime('now')");
+      const hasPatientDetailsChanged = Object.keys(input).some((key) => key !== 'isFavorite');
+      if (hasPatientDetailsChanged) {
+        fields.push("updated_at = datetime('now')");
+      }
       values.push(id);
 
       await db.runAsync(
