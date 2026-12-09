@@ -37,10 +37,11 @@ export function createAlbumRepository(db: SQLiteDatabase): AlbumRepository {
           a.name,
           a.description,
           a.created_at,
-          COUNT(p.id) AS photo_count
+          COUNT(CASE WHEN p.trashed_at IS NULL THEN p.id END) AS photo_count
         FROM albums a
         LEFT JOIN photos p ON p.album_id = a.id
-        WHERE a.patient_id = ?
+        WHERE a.patient_id = ? AND a.trashed_at IS NULL
+          AND EXISTS (SELECT 1 FROM patients pt WHERE pt.id = a.patient_id AND pt.trashed_at IS NULL)
         GROUP BY a.id
         ORDER BY a.created_at DESC, a.id DESC`,
         [patientId]
@@ -56,10 +57,11 @@ export function createAlbumRepository(db: SQLiteDatabase): AlbumRepository {
           a.name,
           a.description,
           a.created_at,
-          COUNT(p.id) AS photo_count
+          COUNT(CASE WHEN p.trashed_at IS NULL THEN p.id END) AS photo_count
         FROM albums a
         LEFT JOIN photos p ON p.album_id = a.id
-        WHERE a.id = ?
+        WHERE a.id = ? AND a.trashed_at IS NULL
+          AND EXISTS (SELECT 1 FROM patients pt WHERE pt.id = a.patient_id AND pt.trashed_at IS NULL)
         GROUP BY a.id`,
         [id]
       );
@@ -122,7 +124,16 @@ export function createAlbumRepository(db: SQLiteDatabase): AlbumRepository {
     },
 
     async delete(id: number): Promise<void> {
-      await db.runAsync('DELETE FROM albums WHERE id = ?', [id]);
+      await db.withTransactionAsync(async () => {
+        await db.runAsync(
+          "UPDATE photos SET trashed_at = datetime('now'), trashed_by_parent = 1 WHERE trashed_at IS NULL AND album_id = ?",
+          [id]
+        );
+        await db.runAsync(
+          "UPDATE albums SET trashed_at = datetime('now'), trashed_by_parent = 0 WHERE id = ? AND trashed_at IS NULL",
+          [id]
+        );
+      });
     },
   };
 }

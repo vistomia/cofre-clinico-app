@@ -40,7 +40,7 @@ import type { Album, Photo, PhotoAnnotation } from '@/database';
 import { useAlbumRepository } from '@/hooks/use-albums';
 import { usePhotoAnnotationRepository } from '@/hooks/use-photo-annotations';
 import { usePhotoRepository } from '@/hooks/use-photos';
-import { eliminarFoto, obterTamanhoFoto } from '@/services/storage';
+import { obterTamanhoFoto } from '@/services/storage';
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 5;
@@ -880,12 +880,6 @@ export default function PhotoViewerScreen() {
       setIsDeleting(true);
       await photoRepository.delete(currentPhoto.id);
 
-      try {
-        await eliminarFoto(currentPhoto.uri);
-      } catch (storageError) {
-        console.error('Erro ao remover arquivo físico da foto:', storageError);
-      }
-
       const remaining = photos.filter((item) => item.id !== currentPhoto.id);
       if (remaining.length === 0) {
         router.back();
@@ -917,7 +911,7 @@ export default function PhotoViewerScreen() {
 
     Alert.alert(
       'Excluir Foto',
-      'Tem certeza que deseja excluir esta foto clínica permanentemente?',
+      'Mover esta foto para a lixeira? Você poderá restaurá-la durante o prazo de retenção.',
       [
         { text: 'Cancelar', style: 'cancel' },
         {

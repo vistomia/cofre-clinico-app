@@ -157,6 +157,25 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 11,
+    name: 'add_recoverable_trash_and_app_settings',
+    up: async (db) => {
+      await db.execAsync(`
+        ALTER TABLE patients ADD COLUMN trashed_at TEXT;
+        ALTER TABLE patients ADD COLUMN trashed_by_parent INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE albums ADD COLUMN trashed_at TEXT;
+        ALTER TABLE albums ADD COLUMN trashed_by_parent INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE photos ADD COLUMN trashed_at TEXT;
+        ALTER TABLE photos ADD COLUMN trashed_by_parent INTEGER NOT NULL DEFAULT 0;
+
+        CREATE INDEX IF NOT EXISTS idx_patients_trashed_at ON patients (trashed_at);
+        CREATE INDEX IF NOT EXISTS idx_albums_trashed_at ON albums (trashed_at);
+        CREATE INDEX IF NOT EXISTS idx_photos_trashed_at ON photos (trashed_at);
+        CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+      `);
+    },
+  },
 ];
 
 export async function runMigrations(db: SQLiteDatabase): Promise<void> {
