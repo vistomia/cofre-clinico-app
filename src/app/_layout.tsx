@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { View, Pressable } from 'react-native';
+import { Platform, View, Pressable } from 'react-native';
 import { DefaultTheme, Stack, ThemeProvider, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import * as LocalAuthentication from 'expo-local-authentication';
-import * as SecureStore from 'expo-secure-store';
+import * as ScreenCapture from 'expo-screen-capture';
 import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
@@ -15,6 +15,7 @@ import { AuthProvider, useAuth } from '@/context/auth-context';
 import { BatchCaptureProvider } from '@/context/batch-capture-context';
 import { DATABASE_NAME, initializeDatabase } from '@/database';
 import { useAppLock } from '@/hooks/use-app-lock';
+import { clearExportCache } from '@/services/share-photo';
 import { hasCompletedTutorial, subscribeTutorialCompletion } from '@/services/tutorial';
 import SplashScreenView from './splash';
 
@@ -36,7 +37,8 @@ SplashScreen.preventAutoHideAsync();
 function RootStack() {
   const [showSplash, setShowSplash] = useState(true);
   const [tutorialCompleted, setTutorialCompleted] = useState<boolean | null>(null);
-  const { isAuthenticated, isLocked, login, logout } = useAuth();
+  const hasPromptedInitialBiometryRef = useRef(false);
+  const { isAuthenticated, isLocked, login } = useAuth();
   const db = useSQLiteContext();
   const segments = useSegments();
   const router = useRouter();
@@ -65,11 +67,6 @@ function RootStack() {
     };
   }, [db]);
 
-  const handleUsePin = useCallback(() => {
-    logout();
-    router.replace('/login');
-  }, [logout, router]);
-
   useEffect(() => {
     SplashScreen.hideAsync();
 
@@ -81,19 +78,17 @@ function RootStack() {
   }, []);
 
   useEffect(() => {
-    if (showSplash || isAuthenticated) return;
+    if (showSplash || isAuthenticated || hasPromptedInitialBiometryRef.current) return;
+    hasPromptedInitialBiometryRef.current = true;
 
     const solicitarBiometriaInicial = async () => {
       try {
-        const pinGuardado = await SecureStore.getItemAsync('user_pin');
-        const biometriaAtivada = await SecureStore.getItemAsync('use_biometrics');
         const temHardware = await LocalAuthentication.hasHardwareAsync();
         const temBiometriaCadastrada = await LocalAuthentication.isEnrolledAsync();
 
-        if (pinGuardado && biometriaAtivada !== 'false' && temHardware && temBiometriaCadastrada) {
+        if (temHardware && temBiometriaCadastrada) {
           const resultado = await LocalAuthentication.authenticateAsync({
             promptMessage: 'Desbloquear Cofre Clínico',
-            fallbackLabel: 'Usar PIN',
             cancelLabel: 'Cancelar',
           });
 
@@ -106,19 +101,22 @@ function RootStack() {
       }
     };
 
-    solicitarBiometriaInicial();
+    void solicitarBiometriaInicial();
   }, [isAuthenticated, login, showSplash]);
 
   useEffect(() => {
     if (showSplash) return;
 
-    const inAuthGroup =
-      segments[0] === 'login' ||
-      segments[0] === 'cadastro' ||
-      segments[0] === 'login-cadastro';
+    const inAuthScreen = segments[0] === 'login';
 
-    if (!isAuthenticated && !inAuthGroup) {
-      router.replace('/login-cadastro');
+    if (!isAuthenticated && !inAuthScreen) {
+      router.replace('/login');
+      return;
+    }
+
+    if (isAuthenticated && inAuthScreen) {
+      if (tutorialCompleted === null) return;
+      router.replace(tutorialCompleted ? '/(tabs)' : '/tutorial');
       return;
     }
 
@@ -165,9 +163,7 @@ function RootStack() {
             ) : null,
         }}
       >
-      <Stack.Screen name="login-cadastro" />
       <Stack.Screen name="login" />
-      <Stack.Screen name="cadastro" />
       <Stack.Screen
         name="tutorial"
         options={{
@@ -240,13 +236,30 @@ function RootStack() {
         isAuthenticating={isAuthenticating}
         authenticationError={authenticationError}
         onAuthenticate={() => void authenticateToUnlock()}
-        onUsePin={handleUsePin}
       />
     </View>
   );
 }
 
 export default function RootLayout() {
+  ScreenCapture.usePreventScreenCapture('cofre-clinico-global');
+
+  useEffect(() => {
+    void clearExportCache();
+
+    if (Platform.OS === 'ios') {
+      void ScreenCapture.enableAppSwitcherProtectionAsync(1).catch((error) => {
+        console.warn('Não foi possível ativar proteção do App Switcher no iOS:', error);
+      });
+    }
+
+    return () => {
+      if (Platform.OS === 'ios') {
+        void ScreenCapture.disableAppSwitcherProtectionAsync().catch(() => undefined);
+      }
+    };
+  }, []);
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SQLiteProvider databaseName={DATABASE_NAME} onInit={initializeDatabase}>

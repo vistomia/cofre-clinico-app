@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
-import * as SecureStore from 'expo-secure-store';
 
 import { useAuth } from '@/context/auth-context';
+import { clearExportCache, clearExportCacheOnAppLock } from '@/services/share-photo';
 
 const INACTIVITY_TIMEOUT_MS = 2 * 60 * 1000;
 
@@ -53,27 +53,18 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
     setAuthenticationError(null);
 
     try {
-      const biometricsEnabled = await SecureStore.getItemAsync('use_biometrics');
-      if (biometricsEnabled === 'false') {
-        setAuthenticationError(
-          'A biometria está desativada neste dispositivo. Entre com seu PIN para continuar.'
-        );
-        return false;
-      }
-
       const hasHardware = await LocalAuthentication.hasHardwareAsync();
       const isEnrolled = await LocalAuthentication.isEnrolledAsync();
 
       if (!hasHardware || !isEnrolled) {
         setAuthenticationError(
-          'A biometria está indisponível neste dispositivo. Entre com seu PIN para continuar.'
+          'A biometria está indisponível neste dispositivo. Configure sua digital nas configurações do aparelho.'
         );
         return false;
       }
 
       const result = await LocalAuthentication.authenticateAsync({
         promptMessage: 'Desbloquear Cofre Clínico',
-        fallbackLabel: 'Usar PIN',
         cancelLabel: 'Cancelar',
       });
 
@@ -82,8 +73,8 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
           result.error === 'user_cancel' ||
             result.error === 'system_cancel' ||
             result.error === 'app_cancel'
-            ? 'Autenticação cancelada. Tente novamente ou use seu PIN.'
-            : 'Não foi possível validar a biometria. Tente novamente ou use seu PIN.'
+            ? 'Autenticação cancelada. Tente novamente com sua digital.'
+            : 'Não foi possível validar a digital. Tente novamente.'
         );
         return false;
       }
@@ -94,7 +85,7 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
       return true;
     } catch (error) {
       console.error('Falha ao autenticar para desbloquear o aplicativo:', error);
-      setAuthenticationError('Ocorreu um erro ao autenticar. Tente novamente ou use seu PIN.');
+      setAuthenticationError('Ocorreu um erro ao autenticar. Tente novamente com sua digital.');
       return false;
     } finally {
       isAuthenticatingRef.current = false;
@@ -109,6 +100,7 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
     inactivityTimerRef.current = setTimeout(() => {
       isLockedRef.current = true;
       setAuthenticationError(null);
+      void clearExportCache();
       lock();
     }, INACTIVITY_TIMEOUT_MS);
   }, [clearInactivityTimer, enabled, lock]);
@@ -136,12 +128,14 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
           isLockedRef.current = true;
           shouldAutoPromptOnActiveRef.current = true;
           setAuthenticationError(null);
+          clearExportCacheOnAppLock();
           lock();
         }
         return;
       }
 
       if (isLockedRef.current) {
+        void clearExportCache();
         if (shouldAutoPromptOnActiveRef.current) {
           shouldAutoPromptOnActiveRef.current = false;
           void authenticateToUnlock();

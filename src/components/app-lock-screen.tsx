@@ -9,7 +9,6 @@ interface AppLockScreenProps {
   isAuthenticating: boolean;
   authenticationError: string | null;
   onAuthenticate: () => void;
-  onUsePin: () => void;
 }
 
 export function AppLockScreen({
@@ -17,7 +16,6 @@ export function AppLockScreen({
   isAuthenticating,
   authenticationError,
   onAuthenticate,
-  onUsePin,
 }: AppLockScreenProps) {
   return (
     <Modal
@@ -44,23 +42,15 @@ export function AppLockScreen({
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Desbloquear com biometria"
+            accessibilityLabel="Desbloquear com digital"
             accessibilityState={{ disabled: isAuthenticating }}
             disabled={isAuthenticating}
             onPress={onAuthenticate}
             style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
           >
             <Text style={styles.primaryButtonText}>
-              {isAuthenticating ? 'Aguardando autenticação…' : 'Desbloquear com biometria'}
+              {isAuthenticating ? 'Aguardando digital…' : 'Desbloquear com digital'}
             </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={onUsePin}
-            style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.secondaryButtonText}>Sair e entrar com PIN</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -124,18 +114,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '700',
-  },
-  secondaryButton: {
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 10,
-    paddingHorizontal: 16,
-  },
-  secondaryButtonText: {
-    color: AppPalette.primary,
-    fontSize: 14,
-    fontWeight: '600',
   },
   pressed: {
     opacity: 0.75,

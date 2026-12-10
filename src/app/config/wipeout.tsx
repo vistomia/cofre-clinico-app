@@ -90,7 +90,7 @@ export default function WipeoutScreen() {
       await executeAppWipeout(db);
       setConfirmationText('');
       logout();
-      router.replace('/login-cadastro');
+      router.replace('/login');
       Alert.alert(
         'Wipeout concluído',
         'Todos os dados, arquivos clínicos, configurações e credenciais foram apagados permanentemente deste dispositivo.'

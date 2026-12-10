@@ -1,86 +1,67 @@
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
-  Alert,
+  ActivityIndicator,
   Image,
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as LocalAuthentication from 'expo-local-authentication';
-import * as SecureStore from 'expo-secure-store';
 
+import { AppIcon } from '@/components/ui/app-icon';
 import { AppPalette } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 
 export default function LoginScreen() {
-  const router = useRouter();
   const { login } = useAuth();
 
-  const [registro, setRegistro] = useState('');
-  const [pin, setPin] = useState('');
+  const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const isAuthenticatingRef = useRef(false);
 
-  const handleEntrarComPin = async () => {
-    if (!registro.trim() || !pin.trim()) {
-      Alert.alert('Campos Obrigatórios', 'Preencha o registro profissional e o PIN.');
-      return;
-    }
+  const handleAutenticarBiometria = useCallback(async () => {
+    if (isAuthenticatingRef.current) return;
 
-    try {
-      const pinGuardado = await SecureStore.getItemAsync('user_pin');
-      const registroGuardado = await SecureStore.getItemAsync('user_register');
+    isAuthenticatingRef.current = true;
+    setIsAuthenticating(true);
+    setAuthError(null);
 
-      if (!pinGuardado) {
-        Alert.alert(
-          'Cofre Não Configurado',
-          'Nenhum cofre foi encontrado neste dispositivo. Faça o primeiro acesso.'
-        );
-        return;
-      }
-
-      if (pin === pinGuardado && (!registroGuardado || registro.trim() === registroGuardado)) {
-        login();
-        router.replace('/(tabs)');
-      } else {
-        Alert.alert('Dados Incorretos', 'O registro ou o PIN inserido é inválido.');
-      }
-    } catch (error) {
-      Alert.alert('Erro', 'Ocorreu um erro ao validar o acesso.');
-    }
-  };
-
-  const handleAutenticarBiometria = async () => {
     try {
       const comHardware = await LocalAuthentication.hasHardwareAsync();
       const temBiometriaCadastrada = await LocalAuthentication.isEnrolledAsync();
 
       if (!comHardware || !temBiometriaCadastrada) {
-        Alert.alert(
-          'Biometria Indisponível',
-          'Este dispositivo não possui biometria cadastrada. Utilize o seu PIN.'
+        setAuthError(
+          'Nenhuma digital cadastrada neste dispositivo. Configure a biometria nas configurações do aparelho para acessar o cofre.'
         );
         return;
       }
 
       const resultado = await LocalAuthentication.authenticateAsync({
         promptMessage: 'Desbloquear Cofre Clínico',
-        fallbackLabel: 'Usar PIN',
         cancelLabel: 'Cancelar',
       });
 
       if (resultado.success) {
-        await SecureStore.setItemAsync('use_biometrics', 'true').catch(() => undefined);
         login();
-        router.replace('/(tabs)');
+      } else if (
+        resultado.error !== 'user_cancel' &&
+        resultado.error !== 'system_cancel' &&
+        resultado.error !== 'app_cancel'
+      ) {
+        setAuthError('Não foi possível validar sua digital. Tente novamente.');
       }
     } catch (error) {
-      Alert.alert('Erro', 'Não foi possível autenticar por biometria.');
+      console.error('Erro ao autenticar por biometria:', error);
+      setAuthError('Não foi possível autenticar por digital. Tente novamente.');
+    } finally {
+      isAuthenticatingRef.current = false;
+      setIsAuthenticating(false);
     }
-  };
+  }, [login]);
 
   return (
     <LinearGradient
@@ -97,58 +78,53 @@ export default function LoginScreen() {
             />
           </View>
 
-          <View style={styles.formContent}>
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Registro Profissional (CRM/COREn)</Text>
-              <TextInput
-                style={styles.lineInput}
-                placeholder="Ex: 123456/CE"
-                placeholderTextColor="#A0A0A0"
-                value={registro}
-                onChangeText={setRegistro}
-                autoCapitalize="characters"
-              />
-            </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>PIN de Acesso</Text>
-              <TextInput
-                style={styles.lineInput}
-                placeholder="••••••"
-                placeholderTextColor="#A0A0A0"
-                keyboardType="numeric"
-                secureTextEntry
-                maxLength={6}
-                value={pin}
-                onChangeText={setPin}
-              />
-            </View>
+          <View style={styles.content}>
+            <Text style={styles.title}>Cofre Clínico</Text>
+            <Text style={styles.description}>
+              Use sua impressão digital para desbloquear e acessar as imagens clínicas com segurança.
+            </Text>
 
             <Pressable
-              onPress={handleEntrarComPin}
+              onPress={() => void handleAutenticarBiometria()}
+              disabled={isAuthenticating}
+              accessibilityRole="button"
+              accessibilityLabel="Autenticar com impressão digital"
+              accessibilityState={{ disabled: isAuthenticating, busy: isAuthenticating }}
+              style={({ pressed }) => [
+                styles.fingerprintCircle,
+                pressed && !isAuthenticating && styles.buttonPressed,
+              ]}
+            >
+              {isAuthenticating ? (
+                <ActivityIndicator size="large" color={AppPalette.primary} />
+              ) : (
+                <AppIcon name="touchid" size={48} color={AppPalette.primary} />
+              )}
+            </Pressable>
+
+            {authError ? (
+              <Text accessibilityRole="alert" style={styles.errorText}>
+                {authError}
+              </Text>
+            ) : null}
+
+            <Pressable
+              onPress={() => void handleAutenticarBiometria()}
+              disabled={isAuthenticating}
+              accessibilityRole="button"
+              accessibilityLabel="Acessar com digital"
+              accessibilityState={{ disabled: isAuthenticating, busy: isAuthenticating }}
               style={({ pressed }) => [
                 styles.primaryButton,
-                pressed && styles.buttonPressed,
+                isAuthenticating && styles.buttonDisabled,
+                pressed && !isAuthenticating && styles.buttonPressed,
               ]}
             >
-              <Text style={styles.primaryButtonText}>Entrar</Text>
+              <AppIcon name="touchid" size={20} color="#FFFFFF" />
+              <Text style={styles.primaryButtonText}>
+                {isAuthenticating ? 'Aguardando digital…' : 'Acessar com digital'}
+              </Text>
             </Pressable>
-
-            <Pressable
-              onPress={handleAutenticarBiometria}
-              style={({ pressed }) => [
-                styles.biometryButton,
-                pressed && styles.buttonPressed,
-              ]}
-            >
-              <Text style={styles.biometryButtonText}>Digital / Face ID</Text>
-            </Pressable>
-
-            <View style={styles.footerLinks}>
-              <Pressable onPress={() => router.push('/cadastro')}>
-                <Text style={styles.linkText}>Primeiro acesso &gt;</Text>
-              </Pressable>
-            </View>
           </View>
         </View>
       </SafeAreaView>
@@ -173,7 +149,7 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     paddingHorizontal: 24,
     paddingBottom: 28,
-    paddingTop: 65,
+    paddingTop: 68,
     position: 'relative',
     shadowColor: '#036259',
     shadowOffset: { width: 0, height: 10 },
@@ -201,64 +177,60 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
   },
-  formContent: {
+  content: {
     width: '100%',
+    alignItems: 'center',
   },
-  inputGroup: {
+  title: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#036259',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  description: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: AppPalette.textSecondary,
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  fingerprintCircle: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: AppPalette.secondary,
+    borderWidth: 1.5,
+    borderColor: `${AppPalette.primary}30`,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 20,
   },
-  label: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#036259',
-    marginBottom: 4,
-  },
-  lineInput: {
-    width: '100%',
-    height: 40,
-    borderBottomWidth: 1,
-    borderBottomColor: '#036259',
-    fontSize: 15,
-    color: '#036259',
-    paddingVertical: 4,
+  errorText: {
+    color: '#B42318',
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    marginBottom: 16,
+    paddingHorizontal: 6,
   },
   primaryButton: {
     width: '100%',
     backgroundColor: '#036259',
-    paddingVertical: 14,
+    paddingVertical: 15,
     borderRadius: 25,
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 10,
+    justifyContent: 'center',
+    gap: 8,
   },
   primaryButtonText: {
     color: '#FFFFFF',
-    fontWeight: 'bold',
+    fontWeight: '700',
     fontSize: 16,
   },
-  biometryButton: {
-    width: '100%',
-    backgroundColor: AppPalette.secondary,
-    borderWidth: 1,
-    borderColor: AppPalette.primary,
-    paddingVertical: 12,
-    borderRadius: 25,
-    alignItems: 'center',
-    marginTop: 12,
-  },
-  biometryButtonText: {
-    color: '#036259',
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  footerLinks: {
-    alignItems: 'center',
-    marginTop: 22,
-  },
-  linkText: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#036259',
-    textDecorationLine: 'underline',
+  buttonDisabled: {
+    opacity: 0.65,
   },
   buttonPressed: {
     opacity: 0.85,

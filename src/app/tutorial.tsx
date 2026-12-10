@@ -56,7 +56,7 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     eyebrow: 'Privacidade e LGPD',
     title: 'Seu cofre clínico local e protegido',
     description:
-      'Todas as imagens e prontuários ficam isolados no dispositivo, protegidos por biometria ou PIN e fora da galeria pública.',
+      'Todas as imagens e prontuários ficam isolados no dispositivo, protegidos por biometria e fora da galeria pública.',
     highlights: [
       { icon: 'checkmark.shield.fill', text: 'Imagens salvas sem EXIF e fora da galeria do aparelho' },
       { icon: 'lock.fill', text: 'Bloqueio automático ao sair ou por inatividade' },

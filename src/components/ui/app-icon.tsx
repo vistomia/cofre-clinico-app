@@ -60,6 +60,7 @@ const ICON_MAP = {
   star: 'star_outline',
   'star.fill': 'star',
   'text.alignleft': 'notes',
+  touchid: 'fingerprint',
   trash: 'delete',
   viewfinder: 'center_focus_strong',
   whatsapp: 'chat',
