@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -16,41 +18,112 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { OutlinedTextField } from '@/components/ui/outlined-text-field';
-import { usePatients } from '@/hooks/use-patients';
+import { useAuth } from '@/context/auth-context';
+import { useBatchCapture } from '@/context/batch-capture-context';
 import { useTheme } from '@/hooks/use-theme';
+import { formatBytes } from '@/services/storage-metrics';
+import { executeAppWipeout, loadWipeoutSummary, type WipeoutSummary } from '@/services/wipeout';
 
-export default function WipeoutMockupScreen() {
+export default function WipeoutScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const theme = useTheme();
   const router = useRouter();
-  const { patients, loadPatients } = usePatients();
+  const db = useSQLiteContext();
+  const { logout } = useAuth();
+  const { clearBatch } = useBatchCapture();
 
   const [confirmationText, setConfirmationText] = useState('');
+  const [summary, setSummary] = useState<WipeoutSummary | null>(null);
+  const [isLoadingSummary, setIsLoadingSummary] = useState(true);
+  const [isWiping, setIsWiping] = useState(false);
+
+  const loadSummary = useCallback(async () => {
+    setIsLoadingSummary(true);
+    try {
+      const data = await loadWipeoutSummary(db);
+      setSummary(data);
+    } catch (error) {
+      console.error('Erro ao carregar resumo para wipeout:', error);
+    } finally {
+      setIsLoadingSummary(false);
+    }
+  }, [db]);
 
   useFocusEffect(
     useCallback(() => {
-      loadPatients();
-    }, [loadPatients])
+      void loadSummary();
+    }, [loadSummary])
   );
 
   const isConfirmed = confirmationText.trim().toUpperCase() === 'APAGAR';
+  const canExecute = isConfirmed && !isWiping;
+
+  const formatCount = (value: number | undefined): string => {
+    if (isLoadingSummary && summary === null) return '…';
+    return String(value ?? 0);
+  };
 
   const summaryItems: { icon: AppIconName; label: string; value: string }[] = [
-    { icon: 'person', label: 'Pacientes cadastrados', value: String(patients.length) },
-    { icon: 'folder', label: 'Álbuns clínicos', value: '42' },
-    { icon: 'photo.stack', label: 'Fotos e anotações', value: '148' },
-    { icon: 'trash', label: 'Itens na lixeira', value: '12' },
+    { icon: 'person', label: 'Pacientes cadastrados', value: formatCount(summary?.patientsCount) },
+    { icon: 'folder', label: 'Álbuns clínicos', value: formatCount(summary?.albumsCount) },
+    { icon: 'photo.stack', label: 'Fotos clínicas', value: formatCount(summary?.photosCount) },
+    {
+      icon: 'mappin.and.ellipse',
+      label: 'Anotações clínicas',
+      value: formatCount(summary?.annotationsCount),
+    },
+    { icon: 'trash', label: 'Itens na lixeira', value: formatCount(summary?.trashItemsCount) },
+    {
+      icon: 'internaldrive',
+      label: 'Espaço ocupado',
+      value:
+        isLoadingSummary && summary === null
+          ? '…'
+          : formatBytes(summary?.totalUsedBytes ?? 0),
+    },
   ];
 
+  const performWipeout = useCallback(async () => {
+    setIsWiping(true);
+    try {
+      await clearBatch(true);
+      await executeAppWipeout(db);
+      setConfirmationText('');
+      logout();
+      router.replace('/login-cadastro');
+      Alert.alert(
+        'Wipeout concluído',
+        'Todos os dados, arquivos clínicos, configurações e credenciais foram apagados permanentemente deste dispositivo.'
+      );
+    } catch (error) {
+      console.error('Erro ao executar wipeout total:', error);
+      Alert.alert(
+        'Erro ao apagar dados',
+        'Não foi possível concluir o wipeout completo. Tente novamente.'
+      );
+      void loadSummary();
+    } finally {
+      setIsWiping(false);
+    }
+  }, [clearBatch, db, loadSummary, logout, router]);
+
   const handleWipeoutPress = () => {
-    if (!isConfirmed) return;
+    if (!canExecute) return;
+
     Alert.alert(
-      'Wipeout (Mockup)',
-      'Esta tela ainda está em modo mockup. Nenhum dado real foi apagado.',
+      'Confirmar wipeout total',
+      'Todos os pacientes, álbuns, fotos, anotações, lixeira, configurações e credenciais serão apagados permanentemente. Esta ação não pode ser desfeita.',
       [
         {
-          text: 'Entendi',
-          onPress: () => setConfirmationText(''),
+          text: 'Cancelar',
+          style: 'cancel',
+        },
+        {
+          text: 'Apagar tudo',
+          style: 'destructive',
+          onPress: () => {
+            void performWipeout();
+          },
         },
       ]
     );
@@ -58,7 +131,7 @@ export default function WipeoutMockupScreen() {
 
   return (
     <ThemedView style={[styles.screenWrapper, { backgroundColor: theme.background }]}>
-      <Stack.Screen options={{ headerShown: false }} />
+      <Stack.Screen options={{ headerShown: false, gestureEnabled: !isWiping }} />
 
       {/* Cabeçalho */}
       <View
@@ -72,10 +145,15 @@ export default function WipeoutMockupScreen() {
       >
         <Pressable
           onPress={() => router.back()}
+          disabled={isWiping}
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Voltar"
-          style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.iconButton,
+            isWiping && styles.disabledButton,
+            pressed && !isWiping && styles.pressed,
+          ]}
         >
           <AppIcon name="chevron.left" size={24} color={theme.text} />
         </Pressable>
@@ -105,8 +183,9 @@ export default function WipeoutMockupScreen() {
             </View>
             <ThemedText style={styles.dangerTitle}>Wipeout completo do cofre</ThemedText>
             <ThemedText style={styles.dangerDescription}>
-              Esta ação apaga permanentemente todos os pacientes, álbuns, fotos clínicas, anotações e
-              itens da lixeira armazenados neste dispositivo. Não é possível desfazer.
+              Esta ação apaga permanentemente todos os pacientes, álbuns, fotos clínicas, anotações,
+              itens da lixeira, configurações, cache e credenciais armazenados neste dispositivo. Não
+              é possível desfazer.
             </ThemedText>
           </View>
 
@@ -146,6 +225,7 @@ export default function WipeoutMockupScreen() {
               label="Digite APAGAR para confirmar"
               value={confirmationText}
               onChangeText={setConfirmationText}
+              editable={!isWiping}
               autoCapitalize="characters"
               autoCorrect={false}
             />
@@ -154,17 +234,27 @@ export default function WipeoutMockupScreen() {
           {/* Botão destrutivo */}
           <Pressable
             onPress={handleWipeoutPress}
-            disabled={!isConfirmed}
+            disabled={!canExecute}
             accessibilityRole="button"
             accessibilityLabel="Apagar todos os dados permanentemente"
+            accessibilityState={{ disabled: !canExecute, busy: isWiping }}
             style={({ pressed }) => [
               styles.wipeoutButton,
-              !isConfirmed && styles.disabledButton,
-              pressed && isConfirmed && styles.pressed,
+              !canExecute && styles.disabledButton,
+              pressed && canExecute && styles.pressed,
             ]}
           >
-            <AppIcon name="trash" size={18} color="#ffffff" />
-            <Text style={styles.wipeoutButtonText}>Executar Wipeout</Text>
+            {isWiping ? (
+              <>
+                <ActivityIndicator size="small" color="#ffffff" />
+                <Text style={styles.wipeoutButtonText}>Apagando dados…</Text>
+              </>
+            ) : (
+              <>
+                <AppIcon name="trash" size={18} color="#ffffff" />
+                <Text style={styles.wipeoutButtonText}>Executar Wipeout</Text>
+              </>
+            )}
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
