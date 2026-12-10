@@ -55,6 +55,7 @@ const ICON_MAP = {
   ruler: 'straighten',
   'server.rack': 'dns',
   square: 'check_box_outline_blank',
+  'square.and.arrow.up': 'share',
   star: 'star_outline',
   'star.fill': 'star',
   'text.alignleft': 'notes',

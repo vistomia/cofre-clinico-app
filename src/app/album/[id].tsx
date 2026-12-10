@@ -25,6 +25,7 @@ import type { Album, Photo } from '@/database';
 import { useAlbumRepository } from '@/hooks/use-albums';
 import { usePhotoRepository } from '@/hooks/use-photos';
 import { useTheme } from '@/hooks/use-theme';
+import { shareClinicalPhotos } from '@/services/share-photo';
 
 const INITIAL_VISIBLE_COUNT = 12;
 
@@ -78,10 +79,11 @@ export default function AlbumDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [showAll, setShowAll] = useState(false);
 
-  // Seleção múltipla para exclusão de fotos
+  // Seleção múltipla para compartilhar, comparar ou excluir fotos
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(new Set());
   const [isDeletingPhotos, setIsDeletingPhotos] = useState(false);
+  const [isSharingPhotos, setIsSharingPhotos] = useState(false);
 
   // Menu de opções (3 pontinhos)
   const [isOptionsVisible, setIsOptionsVisible] = useState(false);
@@ -148,10 +150,10 @@ export default function AlbumDetailScreen() {
   }, []);
 
   const handleExitSelectionMode = useCallback(() => {
-    if (isDeletingPhotos) return;
+    if (isDeletingPhotos || isSharingPhotos) return;
     setIsSelectionMode(false);
     setSelectedPhotoIds(new Set());
-  }, [isDeletingPhotos]);
+  }, [isDeletingPhotos, isSharingPhotos]);
 
   const handleTogglePhotoSelection = useCallback((photoId: number) => {
     setSelectedPhotoIds((current) => {
@@ -229,6 +231,62 @@ export default function AlbumDetailScreen() {
       ]
     );
   }, [handleConfirmDeleteSelectedPhotos, isDeletingPhotos, selectedPhotoIds.size]);
+
+  const handleExecuteShareSelectedPhotos = useCallback(
+    async (selectedPhotos: Photo[]) => {
+      if (selectedPhotos.length === 0 || isSharingPhotos || isDeletingPhotos) return;
+
+      try {
+        setIsSharingPhotos(true);
+        await shareClinicalPhotos(selectedPhotos, {
+          albumName: displayAlbumName,
+          patientName,
+        });
+        setIsSelectionMode(false);
+        setSelectedPhotoIds(new Set());
+      } catch (error) {
+        console.error('Erro ao compartilhar fotos selecionadas:', error);
+        const message =
+          error instanceof Error
+            ? error.message
+            : 'Não foi possível compartilhar as fotos selecionadas.';
+        Alert.alert('Compartilhamento', message);
+      } finally {
+        setIsSharingPhotos(false);
+      }
+    },
+    [displayAlbumName, isDeletingPhotos, isSharingPhotos, patientName]
+  );
+
+  const handleRequestShareSelectedPhotos = useCallback(() => {
+    if (selectedPhotoIds.size === 0 || isSharingPhotos || isDeletingPhotos) return;
+
+    const selectedPhotos = photos.filter((photo) => selectedPhotoIds.has(photo.id));
+    if (selectedPhotos.length === 0) return;
+
+    if (selectedPhotos.length === 1) {
+      void handleExecuteShareSelectedPhotos(selectedPhotos);
+      return;
+    }
+
+    Alert.alert(
+      `Compartilhar ${selectedPhotos.length} fotos`,
+      `As ${selectedPhotos.length} imagens selecionadas serão compartilhadas uma a uma com o aplicativo escolhido.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Compartilhar',
+          onPress: () => void handleExecuteShareSelectedPhotos(selectedPhotos),
+        },
+      ]
+    );
+  }, [
+    handleExecuteShareSelectedPhotos,
+    isDeletingPhotos,
+    isSharingPhotos,
+    photos,
+    selectedPhotoIds,
+  ]);
 
   const handleCompareSelectedPhotos = useCallback(() => {
     if (selectedPhotoIds.size !== 2) return;
@@ -392,7 +450,7 @@ export default function AlbumDetailScreen() {
             ? () => (
                 <Pressable
                   onPress={handleExitSelectionMode}
-                  disabled={isDeletingPhotos}
+                  disabled={isDeletingPhotos || isSharingPhotos}
                   hitSlop={10}
                   accessibilityRole="button"
                   accessibilityLabel="Cancelar seleção"
@@ -411,7 +469,7 @@ export default function AlbumDetailScreen() {
             isSelectionMode ? (
               <Pressable
                 onPress={handleToggleSelectAll}
-                disabled={isDeletingPhotos || visiblePhotos.length === 0}
+                disabled={isDeletingPhotos || isSharingPhotos || visiblePhotos.length === 0}
                 hitSlop={10}
                 accessibilityRole="button"
                 accessibilityLabel={
@@ -599,25 +657,49 @@ export default function AlbumDetailScreen() {
             },
           ]}
         >
-          <ThemedText type="smallBold" style={styles.selectionBarCount}>
-            {selectedCount === 0
-              ? 'Selecione fotos (2 para comparar)'
-              : selectedCount === 1
-                ? '1 selecionada'
-                : `${selectedCount} selecionadas`}
-          </ThemedText>
-
           <View style={styles.selectionBarActions}>
+            <Pressable
+              onPress={handleRequestShareSelectedPhotos}
+              disabled={selectedCount === 0 || isDeletingPhotos || isSharingPhotos}
+              accessibilityRole="button"
+              accessibilityLabel="Compartilhar fotos selecionadas"
+              style={({ pressed }) => [
+                styles.selectionShareButton,
+                { backgroundColor: theme.secondary },
+                (selectedCount === 0 || isDeletingPhotos || isSharingPhotos) &&
+                  styles.selectionDeleteButtonDisabled,
+                pressed &&
+                  selectedCount > 0 &&
+                  !isDeletingPhotos &&
+                  !isSharingPhotos &&
+                  styles.buttonPressed,
+              ]}
+            >
+              {isSharingPhotos ? (
+                <ActivityIndicator size="small" color={theme.primary} />
+              ) : (
+                <>
+                  <AppIcon name="square.and.arrow.up" size={16} color={theme.primary} />
+                  <ThemedText
+                    type="smallBold"
+                    style={[styles.selectionShareText, { color: theme.primary }]}
+                  >
+                    Compartilhar
+                  </ThemedText>
+                </>
+              )}
+            </Pressable>
+
             {selectedCount === 2 && (
               <Pressable
                 onPress={handleCompareSelectedPhotos}
-                disabled={isDeletingPhotos}
+                disabled={isDeletingPhotos || isSharingPhotos}
                 accessibilityRole="button"
                 accessibilityLabel="Comparar as 2 fotos selecionadas"
                 style={({ pressed }) => [
                   styles.selectionCompareButton,
-                  isDeletingPhotos && styles.selectionDeleteButtonDisabled,
-                  pressed && !isDeletingPhotos && styles.buttonPressed,
+                  (isDeletingPhotos || isSharingPhotos) && styles.selectionDeleteButtonDisabled,
+                  pressed && !isDeletingPhotos && !isSharingPhotos && styles.buttonPressed,
                 ]}
               >
                 <AppIcon name="rectangle.split.2x1" size={16} color="#ffffff" />
@@ -629,13 +711,18 @@ export default function AlbumDetailScreen() {
 
             <Pressable
               onPress={handleRequestDeleteSelectedPhotos}
-              disabled={selectedCount === 0 || isDeletingPhotos}
+              disabled={selectedCount === 0 || isDeletingPhotos || isSharingPhotos}
               accessibilityRole="button"
               accessibilityLabel="Excluir fotos selecionadas"
               style={({ pressed }) => [
                 styles.selectionDeleteButton,
-                (selectedCount === 0 || isDeletingPhotos) && styles.selectionDeleteButtonDisabled,
-                pressed && selectedCount > 0 && !isDeletingPhotos && styles.buttonPressed,
+                (selectedCount === 0 || isDeletingPhotos || isSharingPhotos) &&
+                  styles.selectionDeleteButtonDisabled,
+                pressed &&
+                  selectedCount > 0 &&
+                  !isDeletingPhotos &&
+                  !isSharingPhotos &&
+                  styles.buttonPressed,
               ]}
             >
               {isDeletingPhotos ? (
@@ -971,28 +1058,44 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   selectionBarActions: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'flex-end',
     gap: Spacing.two,
   },
-  selectionCompareButton: {
+  selectionShareButton: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.one,
     paddingVertical: 11,
-    paddingHorizontal: Spacing.three,
+    paddingHorizontal: Spacing.two,
+    borderRadius: Spacing.two,
+  },
+  selectionShareText: {
+    fontSize: 14,
+  },
+  selectionCompareButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.one,
+    paddingVertical: 11,
+    paddingHorizontal: Spacing.two,
     borderRadius: Spacing.two,
     backgroundColor: '#036259',
   },
   selectionDeleteButton: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.one,
-    minWidth: 108,
     paddingVertical: 11,
-    paddingHorizontal: Spacing.three,
+    paddingHorizontal: Spacing.two,
     borderRadius: Spacing.two,
     backgroundColor: '#ef4444',
   },

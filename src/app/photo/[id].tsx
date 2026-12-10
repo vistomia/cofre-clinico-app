@@ -40,6 +40,7 @@ import type { Album, Photo, PhotoAnnotation } from '@/database';
 import { useAlbumRepository } from '@/hooks/use-albums';
 import { usePhotoAnnotationRepository } from '@/hooks/use-photo-annotations';
 import { usePhotoRepository } from '@/hooks/use-photos';
+import { shareClinicalPhoto } from '@/services/share-photo';
 import { obterTamanhoFoto } from '@/services/storage';
 
 const MIN_SCALE = 1;
@@ -480,6 +481,7 @@ export default function PhotoViewerScreen() {
   const [showAnnotations, setShowAnnotations] = useState(true);
   const [isMarkingMode, setIsMarkingMode] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
 
   // Modal de marcação pontual (nome + medição sobre a pinta/lesão)
@@ -923,6 +925,27 @@ export default function PhotoViewerScreen() {
     );
   }, [currentPhoto, handleConfirmDeletePhoto, isDeleting]);
 
+  const handleSharePhoto = useCallback(async () => {
+    if (!currentPhoto || isSharing || isDeleting) return;
+
+    try {
+      setIsSharing(true);
+      await shareClinicalPhoto(currentPhoto, {
+        albumName,
+        patientName,
+      });
+    } catch (error) {
+      console.error('Erro ao compartilhar imagem clínica:', error);
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Não foi possível compartilhar esta imagem no momento.';
+      Alert.alert('Compartilhamento', message);
+    } finally {
+      setIsSharing(false);
+    }
+  }, [albumName, currentPhoto, isDeleting, isSharing, patientName]);
+
   const renderItem = useCallback(
     ({ item, index }: { item: Photo; index: number }) => {
       const measured = measuredDimensions[item.id];
@@ -1126,6 +1149,21 @@ export default function PhotoViewerScreen() {
                     />
                   </Pressable>
                 )}
+
+                <Pressable
+                  onPress={handleSharePhoto}
+                  disabled={isSharing || isDeleting}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Compartilhar imagem com outro aplicativo"
+                  style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+                >
+                  {isSharing ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <AppIcon name="square.and.arrow.up" size={18} color="#ffffff" />
+                  )}
+                </Pressable>
 
                 <Pressable
                   onPress={() => handleOpenInfoModal()}
@@ -1640,12 +1678,12 @@ const styles = StyleSheet.create({
   headerRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   iconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.42)',
@@ -1653,9 +1691,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   deleteIconButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(201, 42, 42, 0.28)',
