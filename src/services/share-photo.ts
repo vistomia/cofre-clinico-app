@@ -1,11 +1,18 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 
-import type { Photo } from '@/database';
+import type { Photo, PhotoAnnotation } from '@/database';
+import {
+  base64ToBytes,
+  bytesToBase64,
+  generateEncryptedClinicalPdf,
+  type ClinicalPdfPhotoInput,
+} from './pdf-generator';
 
 export interface SharePhotoContext {
   albumName?: string | null;
   patientName?: string | null;
+  annotationsByPhoto?: Record<number, PhotoAnnotation[]>;
 }
 
 const EXPORT_CACHE_SUBDIR = 'exports/';
@@ -144,4 +151,110 @@ export async function shareClinicalPhotos(
       dialogTitle,
     });
   }
+}
+
+function formatPtBrTimestamp(dateInput: Date | string): string {
+  const date =
+    typeof dateInput === 'string'
+      ? new Date(dateInput.includes('T') ? dateInput : `${dateInput.replace(' ', 'T')}Z`)
+      : dateInput;
+
+  if (Number.isNaN(date.getTime())) {
+    return typeof dateInput === 'string' ? dateInput : '';
+  }
+
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const year = date.getFullYear();
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${day}/${month}/${year} às ${hours}:${minutes}`;
+}
+
+export async function shareClinicalPhotosAsProtectedPdf(
+  photos: Photo[],
+  password: string,
+  context?: SharePhotoContext
+): Promise<void> {
+  if (photos.length === 0) {
+    throw new Error('Selecione ao menos uma foto para gerar o PDF.');
+  }
+
+  const isAvailable = await Sharing.isAvailableAsync();
+  if (!isAvailable) {
+    throw new Error('O compartilhamento de arquivos não está disponível neste dispositivo.');
+  }
+
+  if (!FileSystem.cacheDirectory) {
+    throw new Error('Diretório temporário indisponível para gerar o PDF.');
+  }
+
+  const pdfPhotos: ClinicalPdfPhotoInput[] = [];
+  for (const photo of photos) {
+    const info = await FileSystem.getInfoAsync(photo.uri);
+    if (!info.exists) {
+      throw new Error('Um dos arquivos de imagem não foi encontrado no armazenamento seguro.');
+    }
+
+    const base64Data = await FileSystem.readAsStringAsync(photo.uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+
+    const photoAnnotations = context?.annotationsByPhoto?.[photo.id]?.map((item) => ({
+      name: item.name,
+      measurement: item.measurement,
+    }));
+
+    pdfPhotos.push({
+      id: photo.id,
+      jpegBytes: base64ToBytes(base64Data),
+      createdAtLabel: formatPtBrTimestamp(photo.createdAt),
+      description: photo.description,
+      woundSize: photo.woundSize,
+      annotations: photoAnnotations,
+      fallbackWidth: photo.width,
+      fallbackHeight: photo.height,
+    });
+  }
+
+  const title = context?.albumName
+    ? `Cofre Clínico - ${context.albumName}`
+    : 'Cofre Clínico - Registro Fotográfico';
+
+  const pdfBytes = generateEncryptedClinicalPdf({
+    title,
+    patientName: context?.patientName,
+    albumName: context?.albumName,
+    exportedAtLabel: formatPtBrTimestamp(new Date()),
+    userPassword: password,
+    photos: pdfPhotos,
+  });
+
+  await clearPreviousExports();
+  const exportDir = `${FileSystem.cacheDirectory}${EXPORT_CACHE_SUBDIR}`;
+  await FileSystem.makeDirectoryAsync(exportDir, { intermediates: true });
+
+  const parts = ['cofre_clinico'];
+  const albumSlug = context?.albumName ? sanitizeFileSegment(context.albumName) : '';
+  if (albumSlug) {
+    parts.push(albumSlug);
+  }
+  const now = new Date();
+  const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+  parts.push(datePart);
+
+  const targetUri = `${exportDir}${parts.join('_')}.pdf`;
+  await FileSystem.writeAsStringAsync(targetUri, bytesToBase64(pdfBytes), {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+
+  const dialogTitle = context?.albumName
+    ? `Compartilhar PDF protegido • ${context.albumName}`
+    : 'Compartilhar PDF protegido por senha';
+
+  await Sharing.shareAsync(targetUri, {
+    mimeType: 'application/pdf',
+    UTI: 'com.adobe.pdf',
+    dialogTitle,
+  });
 }

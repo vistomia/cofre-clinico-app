@@ -34,13 +34,17 @@ import {
   computeContainedImageRect,
   PhotoAnnotationsOverlay,
 } from '@/components/photo-annotations-overlay';
+import { ShareExportModal } from '@/components/share-export-modal';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppPalette, Spacing } from '@/constants/theme';
 import type { Album, Photo, PhotoAnnotation } from '@/database';
 import { useAlbumRepository } from '@/hooks/use-albums';
 import { usePhotoAnnotationRepository } from '@/hooks/use-photo-annotations';
 import { usePhotoRepository } from '@/hooks/use-photos';
-import { shareClinicalPhoto } from '@/services/share-photo';
+import {
+  shareClinicalPhoto,
+  shareClinicalPhotosAsProtectedPdf,
+} from '@/services/share-photo';
 import { obterTamanhoFoto } from '@/services/storage';
 
 const MIN_SCALE = 1;
@@ -482,6 +486,7 @@ export default function PhotoViewerScreen() {
   const [isMarkingMode, setIsMarkingMode] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
+  const [isShareModalVisible, setIsShareModalVisible] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
 
   // Modal de marcação pontual (nome + medição sobre a pinta/lesão)
@@ -925,7 +930,12 @@ export default function PhotoViewerScreen() {
     );
   }, [currentPhoto, handleConfirmDeletePhoto, isDeleting]);
 
-  const handleSharePhoto = useCallback(async () => {
+  const handleOpenShareModal = useCallback(() => {
+    if (!currentPhoto || isSharing || isDeleting) return;
+    setIsShareModalVisible(true);
+  }, [currentPhoto, isDeleting, isSharing]);
+
+  const handleSharePhotoAsImage = useCallback(async () => {
     if (!currentPhoto || isSharing || isDeleting) return;
 
     try {
@@ -934,6 +944,7 @@ export default function PhotoViewerScreen() {
         albumName,
         patientName,
       });
+      setIsShareModalVisible(false);
     } catch (error) {
       console.error('Erro ao compartilhar imagem clínica:', error);
       const message =
@@ -945,6 +956,32 @@ export default function PhotoViewerScreen() {
       setIsSharing(false);
     }
   }, [albumName, currentPhoto, isDeleting, isSharing, patientName]);
+
+  const handleSharePhotoAsPdf = useCallback(
+    async (password: string) => {
+      if (!currentPhoto || isSharing || isDeleting) return;
+
+      try {
+        setIsSharing(true);
+        await shareClinicalPhotosAsProtectedPdf([currentPhoto], password, {
+          albumName,
+          patientName,
+          annotationsByPhoto,
+        });
+        setIsShareModalVisible(false);
+      } catch (error) {
+        console.error('Erro ao gerar PDF protegido:', error);
+        const message =
+          error instanceof Error
+            ? error.message
+            : 'Não foi possível gerar o PDF protegido no momento.';
+        Alert.alert('Exportar PDF', message);
+      } finally {
+        setIsSharing(false);
+      }
+    },
+    [albumName, annotationsByPhoto, currentPhoto, isDeleting, isSharing, patientName]
+  );
 
   const renderItem = useCallback(
     ({ item, index }: { item: Photo; index: number }) => {
@@ -1151,7 +1188,7 @@ export default function PhotoViewerScreen() {
                 )}
 
                 <Pressable
-                  onPress={handleSharePhoto}
+                  onPress={handleOpenShareModal}
                   disabled={isSharing || isDeleting}
                   hitSlop={8}
                   accessibilityRole="button"
@@ -1615,6 +1652,15 @@ export default function PhotoViewerScreen() {
         onCreateAlbum={patientId !== null ? handleCreateLinkedAlbum : undefined}
         onOpenLinkedAlbum={(targetAlbumId) => void handleOpenLinkedAlbum(targetAlbumId)}
         onDelete={handleDeleteAnnotation}
+      />
+
+      <ShareExportModal
+        visible={isShareModalVisible}
+        photoCount={1}
+        isWorking={isSharing}
+        onClose={() => setIsShareModalVisible(false)}
+        onShareImages={() => void handleSharePhotoAsImage()}
+        onShareProtectedPdf={(password) => void handleSharePhotoAsPdf(password)}
       />
     </View>
   );

@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ShareExportModal, type ShareExportInitialStep } from '@/components/share-export-modal';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -23,9 +24,13 @@ import { OutlinedTextField } from '@/components/ui/outlined-text-field';
 import { Spacing } from '@/constants/theme';
 import type { Album, Photo } from '@/database';
 import { useAlbumRepository } from '@/hooks/use-albums';
+import { usePhotoAnnotationRepository } from '@/hooks/use-photo-annotations';
 import { usePhotoRepository } from '@/hooks/use-photos';
 import { useTheme } from '@/hooks/use-theme';
-import { shareClinicalPhotos } from '@/services/share-photo';
+import {
+  shareClinicalPhotos,
+  shareClinicalPhotosAsProtectedPdf,
+} from '@/services/share-photo';
 
 const INITIAL_VISIBLE_COUNT = 12;
 
@@ -71,6 +76,7 @@ export default function AlbumDetailScreen() {
   const router = useRouter();
   const albumRepository = useAlbumRepository();
   const photoRepository = usePhotoRepository();
+  const annotationRepository = usePhotoAnnotationRepository();
 
   const albumId = Number(id);
 
@@ -84,6 +90,12 @@ export default function AlbumDetailScreen() {
   const [selectedPhotoIds, setSelectedPhotoIds] = useState<Set<number>>(new Set());
   const [isDeletingPhotos, setIsDeletingPhotos] = useState(false);
   const [isSharingPhotos, setIsSharingPhotos] = useState(false);
+
+  // Modal de compartilhamento (JPG ou PDF protegido por senha)
+  const [isShareModalVisible, setIsShareModalVisible] = useState(false);
+  const [shareModalInitialStep, setShareModalInitialStep] =
+    useState<ShareExportInitialStep>('choose');
+  const [shareTargetPhotos, setShareTargetPhotos] = useState<Photo[]>([]);
 
   // Menu de opções (3 pontinhos)
   const [isOptionsVisible, setIsOptionsVisible] = useState(false);
@@ -242,6 +254,7 @@ export default function AlbumDetailScreen() {
           albumName: displayAlbumName,
           patientName,
         });
+        setIsShareModalVisible(false);
         setIsSelectionMode(false);
         setSelectedPhotoIds(new Set());
       } catch (error) {
@@ -258,25 +271,22 @@ export default function AlbumDetailScreen() {
     [displayAlbumName, isDeletingPhotos, isSharingPhotos, patientName]
   );
 
-  const handleRequestShareSelectedPhotos = useCallback(() => {
-    if (selectedPhotoIds.size === 0 || isSharingPhotos || isDeletingPhotos) return;
+  const handleShareTargetPhotosAsImages = useCallback(() => {
+    if (shareTargetPhotos.length === 0 || isSharingPhotos || isDeletingPhotos) return;
 
-    const selectedPhotos = photos.filter((photo) => selectedPhotoIds.has(photo.id));
-    if (selectedPhotos.length === 0) return;
-
-    if (selectedPhotos.length === 1) {
-      void handleExecuteShareSelectedPhotos(selectedPhotos);
+    if (shareTargetPhotos.length === 1) {
+      void handleExecuteShareSelectedPhotos(shareTargetPhotos);
       return;
     }
 
     Alert.alert(
-      `Compartilhar ${selectedPhotos.length} fotos`,
-      `As ${selectedPhotos.length} imagens selecionadas serão compartilhadas uma a uma com o aplicativo escolhido.`,
+      `Compartilhar ${shareTargetPhotos.length} fotos`,
+      `As ${shareTargetPhotos.length} imagens selecionadas serão compartilhadas uma a uma com o aplicativo escolhido.`,
       [
         { text: 'Cancelar', style: 'cancel' },
         {
           text: 'Compartilhar',
-          onPress: () => void handleExecuteShareSelectedPhotos(selectedPhotos),
+          onPress: () => void handleExecuteShareSelectedPhotos(shareTargetPhotos),
         },
       ]
     );
@@ -284,9 +294,76 @@ export default function AlbumDetailScreen() {
     handleExecuteShareSelectedPhotos,
     isDeletingPhotos,
     isSharingPhotos,
-    photos,
-    selectedPhotoIds,
+    shareTargetPhotos,
   ]);
+
+  const handleShareTargetPhotosAsPdf = useCallback(
+    async (password: string) => {
+      if (shareTargetPhotos.length === 0 || isSharingPhotos || isDeletingPhotos) return;
+
+      try {
+        setIsSharingPhotos(true);
+        const annotationsByPhoto = await annotationRepository.listByPhotoIds(
+          shareTargetPhotos.map((photo) => photo.id)
+        );
+        await shareClinicalPhotosAsProtectedPdf(shareTargetPhotos, password, {
+          albumName: displayAlbumName,
+          patientName,
+          annotationsByPhoto,
+        });
+        setIsShareModalVisible(false);
+        setIsSelectionMode(false);
+        setSelectedPhotoIds(new Set());
+      } catch (error) {
+        console.error('Erro ao gerar PDF protegido do álbum:', error);
+        const message =
+          error instanceof Error
+            ? error.message
+            : 'Não foi possível gerar o PDF protegido no momento.';
+        Alert.alert('Exportar PDF', message);
+      } finally {
+        setIsSharingPhotos(false);
+      }
+    },
+    [
+      annotationRepository,
+      displayAlbumName,
+      isDeletingPhotos,
+      isSharingPhotos,
+      patientName,
+      shareTargetPhotos,
+    ]
+  );
+
+  const handleRequestShareSelectedPhotos = useCallback(() => {
+    if (selectedPhotoIds.size === 0 || isSharingPhotos || isDeletingPhotos) return;
+
+    const selectedPhotos = photos
+      .filter((photo) => selectedPhotoIds.has(photo.id))
+      .sort((a, b) => {
+        const diff = parseSqliteDate(a.createdAt).getTime() - parseSqliteDate(b.createdAt).getTime();
+        return diff !== 0 ? diff : a.id - b.id;
+      });
+    if (selectedPhotos.length === 0) return;
+
+    setShareTargetPhotos(selectedPhotos);
+    setShareModalInitialStep('choose');
+    setIsShareModalVisible(true);
+  }, [isDeletingPhotos, isSharingPhotos, photos, selectedPhotoIds]);
+
+  const handleRequestExportAlbumPdf = useCallback(() => {
+    setIsOptionsVisible(false);
+    if (photos.length === 0 || isSharingPhotos || isDeletingPhotos) return;
+
+    const orderedPhotos = [...photos].sort((a, b) => {
+      const diff = parseSqliteDate(a.createdAt).getTime() - parseSqliteDate(b.createdAt).getTime();
+      return diff !== 0 ? diff : a.id - b.id;
+    });
+
+    setShareTargetPhotos(orderedPhotos);
+    setShareModalInitialStep('pdf');
+    setIsShareModalVisible(true);
+  }, [isDeletingPhotos, isSharingPhotos, photos]);
 
   const handleCompareSelectedPhotos = useCallback(() => {
     if (selectedPhotoIds.size !== 2) return;
@@ -795,6 +872,22 @@ export default function AlbumDetailScreen() {
             {photos.length > 0 && (
               <>
                 <Pressable
+                  onPress={handleRequestExportAlbumPdf}
+                  disabled={isDeletingAlbum || isSharingPhotos}
+                  style={({ pressed }) => [
+                    styles.optionsMenuItem,
+                    pressed && { backgroundColor: `${theme.text}10` },
+                  ]}
+                >
+                  <AppIcon name="lock.fill" size={18} color={theme.text} />
+                  <ThemedText type="smallBold" style={styles.editOptionText}>
+                    Exportar PDF com senha
+                  </ThemedText>
+                </Pressable>
+
+                <View style={[styles.optionsDivider, { backgroundColor: `${theme.text}15` }]} />
+
+                <Pressable
                   onPress={() => handleEnterSelectionMode()}
                   disabled={isDeletingAlbum}
                   style={({ pressed }) => [
@@ -927,6 +1020,16 @@ export default function AlbumDetailScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <ShareExportModal
+        visible={isShareModalVisible}
+        photoCount={shareTargetPhotos.length}
+        initialStep={shareModalInitialStep}
+        isWorking={isSharingPhotos}
+        onClose={() => setIsShareModalVisible(false)}
+        onShareImages={handleShareTargetPhotosAsImages}
+        onShareProtectedPdf={(password) => void handleShareTargetPhotosAsPdf(password)}
+      />
     </ThemedView>
   );
 }
