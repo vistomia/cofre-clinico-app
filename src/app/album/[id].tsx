@@ -445,26 +445,38 @@ export default function AlbumDetailScreen() {
       <Stack.Screen
         options={{
           title: isSelectionMode ? selectionHeaderTitle : displayAlbumName,
-          headerBackVisible: !isSelectionMode,
-          headerLeft: isSelectionMode
-            ? () => (
-                <Pressable
-                  onPress={handleExitSelectionMode}
-                  disabled={isDeletingPhotos || isSharingPhotos}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel="Cancelar seleção"
-                  style={({ pressed }) => [
-                    styles.headerTextButton,
-                    pressed && styles.buttonPressed,
-                  ]}
-                >
-                  <ThemedText type="smallBold" style={{ color: '#036259' }}>
-                    Cancelar
-                  </ThemedText>
-                </Pressable>
-              )
-            : undefined,
+          headerBackVisible: false,
+          headerLeft: () =>
+            isSelectionMode ? (
+              <Pressable
+                onPress={handleExitSelectionMode}
+                disabled={isDeletingPhotos || isSharingPhotos}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Cancelar seleção"
+                style={({ pressed }) => [
+                  styles.headerTextButton,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <ThemedText type="smallBold" style={{ color: '#036259' }}>
+                  Cancelar
+                </ThemedText>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={() => router.back()}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Voltar"
+                style={({ pressed }) => [
+                  styles.headerBackButton,
+                  pressed && styles.buttonPressed,
+                ]}
+              >
+                <AppIcon name="chevron.left" size={24} color={theme.text} />
+              </Pressable>
+            ),
           headerRight: () =>
             isSelectionMode ? (
               <Pressable
@@ -1119,6 +1131,14 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.three,
   },
 
+  headerBackButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: -8,
+  },
   headerMenuButton: {
     paddingHorizontal: Spacing.two,
     paddingVertical: Spacing.one,

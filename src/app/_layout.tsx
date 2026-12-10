@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { View } from 'react-native';
+import { View, Pressable } from 'react-native';
 import { DefaultTheme, Stack, ThemeProvider, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -9,6 +9,7 @@ import { SQLiteProvider } from 'expo-sqlite';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { AppLockScreen } from '@/components/app-lock-screen';
+import { AppIcon } from '@/components/ui/app-icon';
 import { AppPalette } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/auth-context';
 import { BatchCaptureProvider } from '@/context/batch-capture-context';
@@ -109,10 +110,33 @@ function RootStack() {
       <Stack
         screenOptions={{
           headerShown: false,
+          headerBackVisible: false,
           headerTintColor: AppPalette.primary,
           headerStyle: { backgroundColor: AppPalette.background },
           headerTitleStyle: { color: AppPalette.text },
           contentStyle: { backgroundColor: AppPalette.background },
+          headerLeft: ({ canGoBack }) =>
+            canGoBack ? (
+              <Pressable
+                onPress={() => router.back()}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Voltar"
+                style={({ pressed }) => [
+                  {
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginLeft: -8,
+                  },
+                  pressed && { opacity: 0.7 },
+                ]}
+              >
+                <AppIcon name="chevron.left" size={24} color={AppPalette.text} />
+              </Pressable>
+            ) : null,
         }}
       >
       <Stack.Screen name="login-cadastro" />
