@@ -302,10 +302,22 @@ export default function ConfigScreen() {
         <View style={styles.sectionBlock}>
           <View>
             <SettingsRow
+              icon="questionmark.circle"
+              title="Tutorial"
+              isFirst
+              isLast={false}
+              onPress={() =>
+                router.push({
+                  pathname: '/tutorial',
+                  params: { mode: 'replay' },
+                })
+              }
+            />
+            <SettingsRow
               icon="info.circle"
               title="Sobre"
               rightText="v1.0.0"
-              isFirst
+              isFirst={false}
               isLast
               onPress={() => router.push('/config/about')}
             />

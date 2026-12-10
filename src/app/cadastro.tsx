@@ -58,7 +58,7 @@ export default function CadastroScreen() {
             text: 'Acessar Cofre',
             onPress: () => {
               login();
-              router.replace('/main');
+              router.replace('/(tabs)');
             },
           },
         ]

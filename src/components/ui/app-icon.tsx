@@ -51,6 +51,7 @@ const ICON_MAP = {
   phone: 'phone',
   'photo.stack': 'photo_library',
   plus: 'add',
+  'questionmark.circle': 'help_outline',
   'rectangle.split.2x1': 'compare',
   ruler: 'straighten',
   'server.rack': 'dns',

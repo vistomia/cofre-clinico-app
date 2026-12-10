@@ -5,7 +5,7 @@ import { DefaultTheme, Stack, ThemeProvider, useRouter, useSegments } from 'expo
 import * as SplashScreen from 'expo-splash-screen';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
-import { SQLiteProvider } from 'expo-sqlite';
+import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { AppLockScreen } from '@/components/app-lock-screen';
@@ -15,6 +15,7 @@ import { AuthProvider, useAuth } from '@/context/auth-context';
 import { BatchCaptureProvider } from '@/context/batch-capture-context';
 import { DATABASE_NAME, initializeDatabase } from '@/database';
 import { useAppLock } from '@/hooks/use-app-lock';
+import { hasCompletedTutorial, subscribeTutorialCompletion } from '@/services/tutorial';
 import SplashScreenView from './splash';
 
 const AppNavigationTheme = {
@@ -34,7 +35,9 @@ SplashScreen.preventAutoHideAsync();
 
 function RootStack() {
   const [showSplash, setShowSplash] = useState(true);
+  const [tutorialCompleted, setTutorialCompleted] = useState<boolean | null>(null);
   const { isAuthenticated, isLocked, login, logout } = useAuth();
+  const db = useSQLiteContext();
   const segments = useSegments();
   const router = useRouter();
   const {
@@ -43,6 +46,24 @@ function RootStack() {
     authenticateToUnlock,
     registerUserActivity,
   } = useAppLock({ enabled: !showSplash && isAuthenticated });
+
+  useEffect(() => {
+    let isActive = true;
+    void hasCompletedTutorial(db).then((completed) => {
+      if (isActive) {
+        setTutorialCompleted(completed);
+      }
+    });
+
+    const unsubscribe = subscribeTutorialCompletion((completed) => {
+      setTutorialCompleted(completed);
+    });
+
+    return () => {
+      isActive = false;
+      unsubscribe();
+    };
+  }, [db]);
 
   const handleUsePin = useCallback(() => {
     logout();
@@ -98,8 +119,13 @@ function RootStack() {
 
     if (!isAuthenticated && !inAuthGroup) {
       router.replace('/login-cadastro');
+      return;
     }
-  }, [isAuthenticated, router, segments, showSplash]);
+
+    if (isAuthenticated && tutorialCompleted === false && segments[0] !== 'tutorial') {
+      router.replace('/tutorial');
+    }
+  }, [isAuthenticated, router, segments, showSplash, tutorialCompleted]);
 
   if (showSplash) {
     return <SplashScreenView />;
@@ -142,6 +168,13 @@ function RootStack() {
       <Stack.Screen name="login-cadastro" />
       <Stack.Screen name="login" />
       <Stack.Screen name="cadastro" />
+      <Stack.Screen
+        name="tutorial"
+        options={{
+          headerShown: false,
+          animation: 'fade',
+        }}
+      />
       <Stack.Screen name="(tabs)" />
       <Stack.Screen
         name="patient/[id]"
