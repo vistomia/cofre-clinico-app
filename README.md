@@ -1,5 +1,9 @@
 # Cofre Clínico
 
+![alt text](image.png)
+
+Build Android: https://expo.dev/accounts/vistomia/projects/cofre-clinico-app/builds/41feb8dc-5cac-4c4c-a786-85ec4762bada
+
 O Cofre Clínico é um aplicativo voltado a organização de imagens sensíveis por profissionais da saúde. 
 
 Durante o acompanhamento de diversos pacientes, profissionais como dermatologistas precisam capturar imagens das condições tratadas para avaliar o desenvolvimento ao longo do tempo ou fazerem análises médicas. 
