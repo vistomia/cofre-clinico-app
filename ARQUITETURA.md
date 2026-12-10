@@ -57,10 +57,18 @@ Todo o núcleo operacional do Cofre Clínico é protegido pelo **Android Applica
    Em dispositivos Android modernos, o armazenamento interno privado é criptografado em repouso por chaves vinculadas às credenciais de desbloqueio do aparelho.
 4. **Invisibilidade na Galeria Pública (MediaStore)**:
    Todas as fotos são salvas exclusivamente em `FileSystem.documentDirectory` (`albuns/`, `avatares/`, `pacientes/`, `rascunhos/`). Esse diretório **não é indexado pelo MediaStore** do Android, garantindo que imagens clínicas jamais apareçam na galeria comum, no Google Fotos ou em seletores de mídia. Além disso, o `app.json` mantém `photosPermission: false` e no `expo-camera`.
-5. **Defesa em Profundidade**:
-   Sobre a proteção do sandbox do Android, o aplicativo adiciona controles internos de acesso:
-   - **Android Keystore (`expo-secure-store`)**: armazena de forma criptografada as credenciais do profissional (`user_name`, `user_register`, `user_pin`, `use_biometrics`).
-   - **Bloqueio de Sessão (`src/hooks/use-app-lock.ts`)**: trava automaticamente a interface sempre que o app entra em segundo plano (`AppState !== 'active'`) ou após **2 minutos de inatividade** (`INACTIVITY_TIMEOUT_MS = 2 * 60 * 1000`), exigindo desbloqueio via biometria nativa (`expo-local-authentication`) ou PIN.
+5. **Bloqueio de Android Auto Backup e Transferência entre Dispositivos (`plugins/with-android-security.js`)**:
+   Por padrão, o Android pode enviar `documentDirectory` e o banco SQLite para o backup automático em nuvem (Google Drive pessoal) ou copiá-los em transferências cabo/Wi-Fi entre aparelhos. O Config Plugin `./plugins/with-android-security` (registrado em `app.json`) força no `AndroidManifest.xml`:
+   - `android:allowBackup="false"` (com `tools:replace` impedindo que bibliotecas AAR sobrescrevam a flag);
+   - `android:fullBackupContent="@xml/cofre_clinico_backup_rules"` (Android 6–11) excluindo todos os domínios (`root`, `file`, `database`, `sharedpref`, `external`);
+   - `android:dataExtractionRules="@xml/cofre_clinico_data_extraction_rules"` (Android 12+) excluindo todos os domínios tanto de `<cloud-backup>` quanto de `<device-transfer>`.
+6. **Proteção contra Print, Gravação de Tela e Miniatura do App Switcher (`FLAG_SECURE`)**:
+   Em `src/app/_layout.tsx`, o aplicativo ativa globalmente `ScreenCapture.usePreventScreenCapture('cofre-clinico-global')` (`expo-screen-capture`), aplicando `WindowManager.LayoutParams.FLAG_SECURE` na `Activity` do Android desde o carregamento inicial. Isso impede capturas de tela, bloqueia gravações/projeções de tela e faz o Android renderizar uma miniatura em branco no seletor de aplicativos recentes (Recents), eliminando o risco de vazamento visual antes da tela de bloqueio ser renderizada. No iOS, `ScreenCapture.enableAppSwitcherProtectionAsync(1)` aplica desfoque de privacidade na miniatura do App Switcher.
+7. **Defesa em Profundidade**:
+   Sobre a proteção do sandbox do Android, o aplicativo adiciona controles internos de acesso e descarte:
+   - **Acesso exclusivamente biométrico (`src/app/login.tsx`)**: a entrada no cofre exige validação biométrica nativa (`expo-local-authentication`), sem telas de login por nome/PIN em texto.
+   - **Bloqueio de Sessão (`src/hooks/use-app-lock.ts`)**: trava automaticamente a interface sempre que o app entra em segundo plano (`AppState !== 'active'`) ou após **2 minutos de inatividade** (`INACTIVITY_TIMEOUT_MS = 2 * 60 * 1000`), exigindo desbloqueio biométrico nativo e disparando a limpeza do cache temporário de exportação.
+   - **Wipeout Total (`src/services/wipeout.ts`)**: permite apagar de forma irreversível todas as tabelas SQLite (com `PRAGMA wal_checkpoint(TRUNCATE)` e `VACUUM`), diretórios privados de mídia, caches temporários e chaves residuais do `SecureStore`.
    - **Operação local**: o banco `cofre_clinico.db` e as mídias nunca trafegam por servidores externos automaticamente.
 
 > **Princípio Arquitetural Central:** enquanto os dados permanecem dentro do aplicativo, o **sandbox do Android provê a proteção** (isolamento de disco, banco SQLite, avatares, lixeira e metadados). Portanto, o ponto crítico de engenharia de segurança está exatamente **nas fronteiras onde informações atravessam o ambiente externo**.
@@ -109,10 +117,11 @@ Em caso de falha parcial durante o salvamento em lote (`src/context/batch-captur
 O compartilhamento normal permite enviar uma ou mais imagens originais diretamente para outro aplicativo escolhido pelo usuário através da *Share Sheet* nativa (`expo-sharing`).
 
 #### Como a fronteira funciona tecnicamente
-1. **Higienização prévia (`clearPreviousExports`)**: remove o subdiretório temporário `${FileSystem.cacheDirectory}exports/` de exportações anteriores, minimizando a permanência de cópias fora do cofre principal.
-2. **Staging isolado no Cache (`prepareExportFile`)**: em vez de expor o caminho interno em `documentDirectory`, a imagem é copiada para `cacheDirectory/exports/` com nome sanitizado (`cofre_clinico_<slug_album>_<AAAAMMDD_HHMM>_<id>.<ext>`), sem vazar identificadores internos de diretório.
-3. **Travessia controlada via `FileProvider` (`Sharing.shareAsync`)**: no Android, o módulo `expo-sharing` não entrega um `file://` bruto ao aplicativo receptor (o que seria bloqueado por `FileUriExposedException` e violaria o sandbox). Ele encapsula o arquivo em um `content://` URI mediado por `FileProvider` com permissão temporária `FLAG_GRANT_READ_URI_PERMISSION`, restrita apenas ao app escolhido pelo profissional.
-4. **Risco assumido após a fronteira**: nesse modo, o arquivo exportado é um JPEG/PNG/WebP/HEIC em texto claro; assim que recebido pelo aplicativo externo, sai do guarda-chuva do Cofre Clínico.
+1. **Higienização prévia e pós-compartilhamento (`clearExportCache` / `scheduleExportCacheCleanup`)**: remove `${FileSystem.cacheDirectory}exports/` antes de cada nova exportação, no bloco `finally` após `Sharing.shareAsync` (imediata no iOS; no Android, ao retornar para `AppState === 'active'` ou após um curto timeout de segurança para não interromper a leitura do `FileProvider` pelo app receptor), sempre que o app é bloqueado pelo `useAppLock` (`clearExportCacheOnAppLock`) e também na inicialização do app (`src/app/_layout.tsx`). Isso garante que cópias em texto claro nunca permaneçam indefinidamente em cache.
+2. **Sanitização Lossless de Metadados EXIF/GPS (`src/services/image-sanitizer.ts`)**: antes de gravar a cópia no cache temporário, `prepareExportFile` passa os bytes da imagem por `stripImageMetadata`, que remove sem recompressão segmentos `APP1` (EXIF, XMP, modelo do aparelho, data/hora exata, coordenadas GPS e miniatura embutida), `APP3..APP13` (IPTC/Photoshop/MakerNotes), `COM` (comentários) e dados residuais após `EOI` em arquivos JPEG — bem como chunks `eXIf`, `tEXt`, `iTXt`, `zTXt` e `tIME` em PNG. Quando a imagem depende de rotação EXIF (`Orientation` 2–8), injeta apenas um segmento `APP1` sintético mínimo (36 bytes) contendo exclusivamente a tag `0x0112` (Orientation), sem qualquer dado identificável.
+3. **Staging isolado no Cache (`prepareExportFile`)**: em vez de expor o caminho interno em `documentDirectory`, a imagem sanitizada é gravada em `cacheDirectory/exports/` com nome neutro (`cofre_clinico_<slug_album>_<AAAAMMDD_HHMM>_<id>.<ext>`), sem vazar identificadores internos de diretório.
+4. **Travessia controlada via `FileProvider` (`Sharing.shareAsync`)**: no Android, o módulo `expo-sharing` não entrega um `file://` bruto ao aplicativo receptor (o que seria bloqueado por `FileUriExposedException` e violaria o sandbox). Ele encapsula o arquivo em um `content://` URI mediado por `FileProvider` com permissão temporária `FLAG_GRANT_READ_URI_PERMISSION`, restrita apenas ao app escolhido pelo profissional.
+5. **Risco assumido após a fronteira**: nesse modo, o arquivo exportado é uma imagem em texto claro (porém livre de metadados EXIF/GPS); assim que recebido pelo aplicativo externo, sai do guarda-chuva do Cofre Clínico.
 
 #### Código-fonte (`src/services/share-photo.ts`)
 
@@ -120,7 +129,8 @@ O compartilhamento normal permite enviar uma ou mais imagens originais diretamen
 // src/services/share-photo.ts
 const EXPORT_CACHE_SUBDIR = 'exports/';
 
-async function clearPreviousExports(): Promise<void> {
+export async function clearExportCache(): Promise<void> {
+  cancelScheduledExportCacheCleanup();
   if (!FileSystem.cacheDirectory) return;
   const exportDir = `${FileSystem.cacheDirectory}${EXPORT_CACHE_SUBDIR}`;
   try {
@@ -129,7 +139,7 @@ async function clearPreviousExports(): Promise<void> {
       await FileSystem.deleteAsync(exportDir, { idempotent: true });
     }
   } catch {
-    // Falha ao limpar cache anterior não deve impedir o compartilhamento.
+    // Falha ao limpar cache anterior não deve impedir o fluxo do aplicativo.
   }
 }
 
@@ -159,7 +169,17 @@ async function prepareExportFile(
   parts.push(String(photo.id));
 
   const targetUri = `${exportDir}${parts.join('_')}.${format.extension}`;
-  await FileSystem.copyAsync({ from: photo.uri, to: targetUri });
+  if (format.extension === 'jpg' || format.extension === 'png') {
+    const rawBase64 = await FileSystem.readAsStringAsync(photo.uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    const sanitizedBytes = stripImageMetadata(base64ToBytes(rawBase64));
+    await FileSystem.writeAsStringAsync(targetUri, bytesToBase64(sanitizedBytes), {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+  } else {
+    await FileSystem.copyAsync({ from: photo.uri, to: targetUri });
+  }
 
   return { uri: targetUri, mimeType: format.mimeType, uti: format.uti };
 }
@@ -173,18 +193,26 @@ export async function shareClinicalPhoto(
     throw new Error('O compartilhamento de imagens não está disponível neste dispositivo.');
   }
 
-  await clearPreviousExports();
-  const prepared = await prepareExportFile(photo, context);
+  activeShareOperations += 1;
+  try {
+    await clearExportCache();
+    const prepared = await prepareExportFile(photo, context);
 
-  const dialogTitle = context?.albumName
-    ? `Compartilhar imagem • ${context.albumName}`
-    : 'Compartilhar imagem clínica';
+    const dialogTitle = context?.albumName
+      ? `Compartilhar imagem • ${context.albumName}`
+      : 'Compartilhar imagem clínica';
 
-  await Sharing.shareAsync(prepared.uri, {
-    mimeType: prepared.mimeType,
-    UTI: prepared.uti,
-    dialogTitle,
-  });
+    await Sharing.shareAsync(prepared.uri, {
+      mimeType: prepared.mimeType,
+      UTI: prepared.uti,
+      dialogTitle,
+    });
+  } finally {
+    activeShareOperations = Math.max(0, activeShareOperations - 1);
+    if (activeShareOperations === 0) {
+      scheduleExportCacheCleanup();
+    }
+  }
 }
 ```
 
@@ -197,6 +225,8 @@ Para múltiplas imagens, `shareClinicalPhotos` itera sequencialmente sobre o arr
 Para estender a confidencialidade **para além do guarda-chuva do sandbox do Android**, o Cofre Clínico implementa um pipeline completo de exportação em **PDF 1.6 criptografado com AES-128-CBC**, conforme a especificação **ISO 32000-1 (Standard Security Handler `V=4`, `R=4`, `/CFM /AESV2`)**.
 
 Todo o processo ocorre **localmente em memória**, em **TypeScript puro** (`src/services/pdf-generator.ts`), sem dependências nativas externas, sem DOM e sem envio de fotos para servidores de terceiros.
+
+> **Política de Senha Forte e Endurecimento Criptográfico (`V=4`, `R=4`)**: como a derivação de chave da Revisão 4 (ISO 32000-1) utiliza 50 rodadas de MD5 — algoritmo rápido para ataques de força bruta offline em GPU caso a senha seja curta ou apenas numérica —, o aplicativo impõe uma **política mínima obrigatória** tanto na interface (`src/components/share-export-modal.tsx`) quanto no serviço (`evaluatePdfPassword` em `src/services/share-photo.ts`): **mínimo de 8 caracteres contendo letras e números**. Além disso, todas as imagens passam por `stripImageMetadata` antes de serem embutidas no PDF, e recomenda-se como evolução futura a migração do handler para **PDF 2.0 (`V=5`, `R=6`, AES-256 com SHA-256)**.
 
 ```mermaid
 sequenceDiagram
@@ -218,8 +248,9 @@ sequenceDiagram
     PDF->>PDF: 4. Criptografa /Info, streams de página e JPEGs com AES-128-CBC + IV 16B + PKCS#7
     PDF->>PDF: 5. Serializa PDF 1.6 + dicionário /Encrypt + tabela xref
     PDF-->>SP: pdfBytes (Uint8Array)
-    SP->>SP: clearPreviousExports() + grava .pdf em cacheDirectory/exports/
+    SP->>SP: clearExportCache() + grava .pdf em cacheDirectory/exports/
     SP->>OS: Sharing.shareAsync(targetUri, mimeType: 'application/pdf')
+    SP->>SP: finally: scheduleExportCacheCleanup()
 ```
 
 #### Etapa 1: Orquestração da leitura, geração e exportação (`src/services/share-photo.ts`)
