@@ -1,32 +1,45 @@
 import { useCallback, useMemo, useState } from 'react';
+import { Image } from 'expo-image';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
+import { useSQLiteContext } from 'expo-sqlite';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type ViewStyle,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
 import { Spacing } from '@/constants/theme';
-import { usePatients } from '@/hooks/use-patients';
 import { useTheme } from '@/hooks/use-theme';
-
-const TRASH_MEDIA_MOCK = [
-  { id: 't1', size: '12,4 MB', bg: '#3e5c5a' },
-  { id: 't2', size: '8,7 MB', bg: '#2d4b48' },
-  { id: 't3', size: '6,1 MB', bg: '#4b6c69' },
-  { id: 't4', size: '5,3 MB', bg: '#1e3735', extraCount: '+9' },
-];
-
-const MOCK_PATIENT_SIZES = ['1,4 GB', '613,6 MB', '469,9 MB', '218,4 MB', '142,0 MB', '84,5 MB'];
-
-const FALLBACK_PATIENTS = [
-  { id: 'm1', name: 'Maria Helena Silva', size: '1,4 GB', color: '#036259' },
-  { id: 'm2', name: 'Carlos Eduardo Souza', size: '613,6 MB', color: '#25776f' },
-  { id: 'm3', name: 'Ana Paula Ferreira', size: '469,9 MB', color: '#673AB7' },
-  { id: 'm4', name: 'João Pedro Oliveira', size: '218,4 MB', color: '#8C4B0C' },
-];
+import {
+  formatBytes,
+  formatBytesParts,
+  loadStorageMetrics,
+  type StorageMetrics,
+} from '@/services/storage-metrics';
 
 const AVATAR_COLORS = ['#036259', '#673AB7', '#9C1F58', '#8C4B0C', '#006064', '#25776f'];
+const TRASH_TILE_FALLBACK_COLORS = ['#3e5c5a', '#2d4b48', '#4b6c69', '#1e3735'];
+
+const EMPTY_METRICS: StorageMetrics = {
+  deviceTotalBytes: 0,
+  deviceFreeBytes: 0,
+  otherAppsBytes: 0,
+  appUsedBytes: 0,
+  activeMediaBytes: 0,
+  trashTotalBytes: 0,
+  trashItemsCount: 0,
+  trashPreviews: [],
+  patients: [],
+};
 
 function getSegmentedRadius(isFirst: boolean, isLast: boolean): ViewStyle {
   if (isFirst && isLast) return { borderRadius: 20 };
@@ -49,40 +62,105 @@ function getSegmentedRadius(isFirst: boolean, isLast: boolean): ViewStyle {
   return { borderRadius: 6 };
 }
 
-export default function StorageMockupScreen() {
+function formatPatientCounts(albumCount: number, photoCount: number): string {
+  const albumLabel = albumCount === 1 ? '1 álbum' : `${albumCount} álbuns`;
+  const photoLabel = photoCount === 1 ? '1 foto' : `${photoCount} fotos`;
+  return `${albumLabel} • ${photoLabel}`;
+}
+
+export default function StorageManagementScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const theme = useTheme();
   const router = useRouter();
-  const { patients, loadPatients } = usePatients();
+  const db = useSQLiteContext();
 
+  const [metrics, setMetrics] = useState<StorageMetrics>(EMPTY_METRICS);
+  const [retentionParam, setRetentionParam] = useState<string>('30');
+  const [loading, setLoading] = useState(true);
   const [isSearching, setIsSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
+  const refreshMetrics = useCallback(async () => {
+    try {
+      const [loadedMetrics, storedRetentionId, storedCustomDays] = await Promise.all([
+        loadStorageMetrics(db),
+        db.getFirstAsync<{ value: string }>(
+          "SELECT value FROM app_settings WHERE key = 'trash_retention_id'"
+        ),
+        db.getFirstAsync<{ value: string }>(
+          "SELECT value FROM app_settings WHERE key = 'trash_custom_days'"
+        ),
+      ]);
+
+      setMetrics(loadedMetrics);
+
+      if (storedRetentionId?.value === 'never') {
+        setRetentionParam('never');
+      } else if (storedRetentionId?.value === 'custom' && storedCustomDays?.value) {
+        setRetentionParam(storedCustomDays.value);
+      } else if (storedRetentionId?.value) {
+        setRetentionParam(storedRetentionId.value);
+      }
+    } catch (error) {
+      console.error('Erro ao carregar métricas de armazenamento:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [db]);
+
   useFocusEffect(
     useCallback(() => {
-      loadPatients();
-    }, [loadPatients])
+      void refreshMetrics();
+    }, [refreshMetrics])
   );
 
-  const patientStorageRows = useMemo(() => {
-    const baseList =
-      patients.length > 0
-        ? patients.map((patient, index) => ({
-            id: String(patient.id),
-            name: patient.name,
-            size: MOCK_PATIENT_SIZES[index % MOCK_PATIENT_SIZES.length],
-            color: AVATAR_COLORS[index % AVATAR_COLORS.length],
-          }))
-        : FALLBACK_PATIENTS;
+  const usedParts = useMemo(() => formatBytesParts(metrics.appUsedBytes), [metrics.appUsedBytes]);
+  const freeParts = useMemo(
+    () =>
+      metrics.deviceTotalBytes > 0
+        ? formatBytesParts(metrics.deviceFreeBytes)
+        : { value: '—', unit: '' },
+    [metrics.deviceFreeBytes, metrics.deviceTotalBytes]
+  );
 
+  const { appBarPercent, otherBarPercent } = useMemo(() => {
+    if (metrics.deviceTotalBytes <= 0) {
+      return {
+        appBarPercent: metrics.appUsedBytes > 0 ? 100 : 0,
+        otherBarPercent: 0,
+      };
+    }
+
+    const rawAppPercent = (metrics.appUsedBytes / metrics.deviceTotalBytes) * 100;
+    const appPercent =
+      metrics.appUsedBytes > 0 ? Math.min(100, Math.max(rawAppPercent, 2)) : 0;
+    const rawOtherPercent = (metrics.otherAppsBytes / metrics.deviceTotalBytes) * 100;
+    const otherPercent = Math.max(0, Math.min(100 - appPercent, rawOtherPercent));
+
+    return {
+      appBarPercent: appPercent,
+      otherBarPercent: otherPercent,
+    };
+  }, [metrics.appUsedBytes, metrics.deviceTotalBytes, metrics.otherAppsBytes]);
+
+  const visibleTrashTiles = useMemo(
+    () => metrics.trashPreviews.slice(0, 4),
+    [metrics.trashPreviews]
+  );
+  const extraTrashCount = Math.max(0, metrics.trashItemsCount - 4);
+
+  const filteredPatients = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    if (!query) return baseList;
-    return baseList.filter((item) => item.name.toLowerCase().includes(query));
-  }, [patients, searchQuery]);
+    if (!query) return metrics.patients;
+    return metrics.patients.filter((item) => item.name.toLowerCase().includes(query));
+  }, [metrics.patients, searchQuery]);
 
-  const handleMockAction = (title: string) => {
-    Alert.alert(title, 'Visualização em modo mockup. A limpeza real será conectada em breve.');
-  };
+  const handleOpenTrash = useCallback(() => {
+    router.push({
+      pathname: '/config/trash',
+      params: { retention: retentionParam },
+    });
+  }, [retentionParam, router]);
 
   return (
     <ThemedView style={[styles.screenWrapper, { backgroundColor: theme.background }]}>
@@ -113,205 +191,315 @@ export default function StorageMockupScreen() {
         </ThemedText>
       </View>
 
-      <ScrollView
-        style={styles.flex}
-        contentContainerStyle={[
-          styles.contentContainer,
-          { paddingBottom: Math.max(safeAreaInsets.bottom, 20) + 24 },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Armazenamento do dispositivo (baseado em Untitled.jpg) */}
-        <View style={[styles.storageCard, { backgroundColor: theme.secondary }]}>
-          <ThemedText style={[styles.cardEyebrow, { color: theme.textSecondary }]}>
-            Armazenamento do dispositivo
-          </ThemedText>
-
-          <View style={styles.numbersRow}>
-            <View>
-              <View style={styles.bigValueRow}>
-                <ThemedText style={[styles.bigValue, { color: theme.text }]}>4,8</ThemedText>
-                <ThemedText style={[styles.bigUnit, { color: theme.text }]}> GB</ThemedText>
-              </View>
-              <ThemedText style={[styles.numberCaption, { color: theme.textSecondary }]}>
-                Usado
-              </ThemedText>
-            </View>
-
-            <View style={styles.rightAligned}>
-              <View style={styles.bigValueRow}>
-                <ThemedText style={[styles.bigValue, { color: theme.textSecondary }]}>
-                  124
-                </ThemedText>
-                <ThemedText style={[styles.bigUnit, { color: theme.textSecondary }]}> GB</ThemedText>
-              </View>
-              <ThemedText style={[styles.numberCaption, { color: theme.textSecondary }]}>
-                Livre
-              </ThemedText>
-            </View>
-          </View>
-
-          {/* Barra segmentada */}
-          <View style={[styles.barTrack, { backgroundColor: theme.background }]}>
-            <View style={[styles.barSegmentApp, { backgroundColor: theme.primary }]} />
-            <View style={styles.barSegmentOther} />
-          </View>
-
-          {/* Legenda */}
-          <View style={styles.legendRow}>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: theme.primary }]} />
-              <ThemedText style={[styles.legendText, { color: theme.text }]}>
-                Cofre Clínico (4,8 GB)
-              </ThemedText>
-            </View>
-
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, styles.legendDotOther]} />
-              <ThemedText style={[styles.legendText, { color: theme.textSecondary }]}>
-                Outros apps (119 GB)
-              </ThemedText>
-            </View>
-          </View>
-
-          <ThemedText style={[styles.storageHint, { color: theme.textSecondary }]}>
-            Excluir mídias libera espaço imediatamente no dispositivo. Todas as imagens clínicas
-            permanecem isoladas fora da galeria pública.
+      {loading ? (
+        <View style={styles.loadingState}>
+          <ActivityIndicator size="large" color={theme.primary} />
+          <ThemedText style={[styles.loadingText, { color: theme.textSecondary }]}>
+            Calculando uso de armazenamento...
           </ThemedText>
         </View>
+      ) : (
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.contentContainer,
+            { paddingBottom: Math.max(safeAreaInsets.bottom, 20) + 24 },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Armazenamento do dispositivo */}
+          <View style={[styles.storageCard, { backgroundColor: theme.secondary }]}>
+            <ThemedText style={[styles.cardEyebrow, { color: theme.textSecondary }]}>
+              Armazenamento do dispositivo
+            </ThemedText>
 
-        {/* Seção: Revisar e excluir itens */}
-        <View style={styles.sectionBlock}>
-          <ThemedText type="smallBold" style={styles.sectionHeading}>
-            Revisar e excluir itens
-          </ThemedText>
-
-          {/* Bloco: Na lixeira */}
-          <View style={styles.mediaGroup}>
-            <Pressable
-              onPress={() => router.push('/config/trash')}
-              style={({ pressed }) => [styles.mediaGroupHeader, pressed && styles.pressed]}
-            >
-              <ThemedText type="smallBold" style={styles.mediaGroupTitle}>
-                Na lixeira
-              </ThemedText>
-              <View style={styles.mediaGroupRight}>
-                <ThemedText style={[styles.mediaGroupSize, { color: theme.textSecondary }]}>
-                  186 MB
+            <View style={styles.numbersRow}>
+              <View>
+                <View style={styles.bigValueRow}>
+                  <ThemedText style={[styles.bigValue, { color: theme.text }]}>
+                    {usedParts.value}
+                  </ThemedText>
+                  <ThemedText style={[styles.bigUnit, { color: theme.text }]}>
+                    {' '}
+                    {usedParts.unit}
+                  </ThemedText>
+                </View>
+                <ThemedText style={[styles.numberCaption, { color: theme.textSecondary }]}>
+                  Usado pelo app
                 </ThemedText>
-                <AppIcon name="chevron.right" size={16} color={theme.textSecondary} />
               </View>
-            </Pressable>
 
-            <View style={styles.mediaTilesRow}>
-              {TRASH_MEDIA_MOCK.map((item) => (
+              <View style={styles.rightAligned}>
+                <View style={styles.bigValueRow}>
+                  <ThemedText style={[styles.bigValue, { color: theme.textSecondary }]}>
+                    {freeParts.value}
+                  </ThemedText>
+                  {Boolean(freeParts.unit) && (
+                    <ThemedText style={[styles.bigUnit, { color: theme.textSecondary }]}>
+                      {' '}
+                      {freeParts.unit}
+                    </ThemedText>
+                  )}
+                </View>
+                <ThemedText style={[styles.numberCaption, { color: theme.textSecondary }]}>
+                  Livre
+                </ThemedText>
+              </View>
+            </View>
+
+            {/* Barra segmentada */}
+            <View style={[styles.barTrack, { backgroundColor: theme.background }]}>
+              {appBarPercent > 0 && (
+                <View
+                  style={[
+                    styles.barSegmentApp,
+                    { backgroundColor: theme.primary, width: `${appBarPercent}%` },
+                  ]}
+                />
+              )}
+              {otherBarPercent > 0 && (
+                <View style={[styles.barSegmentOther, { width: `${otherBarPercent}%` }]} />
+              )}
+            </View>
+
+            {/* Legenda */}
+            <View style={styles.legendRow}>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: theme.primary }]} />
+                <ThemedText style={[styles.legendText, { color: theme.text }]}>
+                  Cofre Clínico ({formatBytes(metrics.appUsedBytes)})
+                </ThemedText>
+              </View>
+
+              {metrics.deviceTotalBytes > 0 && (
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, styles.legendDotOther]} />
+                  <ThemedText style={[styles.legendText, { color: theme.textSecondary }]}>
+                    Outros apps ({formatBytes(metrics.otherAppsBytes)})
+                  </ThemedText>
+                </View>
+              )}
+            </View>
+
+            <ThemedText style={[styles.storageHint, { color: theme.textSecondary }]}>
+              Excluir mídias libera espaço imediatamente no dispositivo. Todas as imagens clínicas
+              permanecem isoladas fora da galeria pública.
+            </ThemedText>
+          </View>
+
+          {/* Seção: Revisar e excluir itens */}
+          <View style={styles.sectionBlock}>
+            <ThemedText type="smallBold" style={styles.sectionHeading}>
+              Revisar e excluir itens
+            </ThemedText>
+
+            {/* Bloco: Na lixeira */}
+            <View style={styles.mediaGroup}>
+              <Pressable
+                onPress={handleOpenTrash}
+                style={({ pressed }) => [styles.mediaGroupHeader, pressed && styles.pressed]}
+              >
+                <ThemedText type="smallBold" style={styles.mediaGroupTitle}>
+                  Na lixeira{metrics.trashItemsCount > 0 ? ` (${metrics.trashItemsCount})` : ''}
+                </ThemedText>
+                <View style={styles.mediaGroupRight}>
+                  <ThemedText style={[styles.mediaGroupSize, { color: theme.textSecondary }]}>
+                    {formatBytes(metrics.trashTotalBytes)}
+                  </ThemedText>
+                  <AppIcon name="chevron.right" size={16} color={theme.textSecondary} />
+                </View>
+              </Pressable>
+
+              {visibleTrashTiles.length > 0 ? (
+                <View style={styles.mediaTilesRow}>
+                  {visibleTrashTiles.map((item, index) => {
+                    const isLastWithExtra = index === 3 && extraTrashCount > 0;
+                    const fallbackBg =
+                      TRASH_TILE_FALLBACK_COLORS[index % TRASH_TILE_FALLBACK_COLORS.length];
+
+                    return (
+                      <Pressable
+                        key={item.key}
+                        onPress={handleOpenTrash}
+                        style={({ pressed }) => [
+                          styles.mediaTile,
+                          { backgroundColor: fallbackBg },
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        {item.uri ? (
+                          <Image
+                            source={{ uri: item.uri }}
+                            style={styles.mediaTileImage}
+                            contentFit="cover"
+                          />
+                        ) : (
+                          <AppIcon
+                            name={
+                              item.type === 'patient'
+                                ? 'person'
+                                : item.type === 'album'
+                                  ? 'folder'
+                                  : 'trash'
+                            }
+                            size={22}
+                            color="rgba(255, 255, 255, 0.45)"
+                          />
+                        )}
+                        <Text style={styles.mediaTileSize}>{formatBytes(item.sizeBytes)}</Text>
+                        {isLastWithExtra && (
+                          <View style={styles.mediaTileOverlay}>
+                            <Text style={styles.mediaTileExtra}>+{extraTrashCount}</Text>
+                          </View>
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                  {visibleTrashTiles.length < 4 &&
+                    Array.from({ length: 4 - visibleTrashTiles.length }).map((_, fillerIndex) => (
+                      <View key={`filler-${fillerIndex}`} style={styles.mediaTileSpacer} />
+                    ))}
+                </View>
+              ) : (
                 <Pressable
-                  key={item.id}
-                  onPress={() => router.push('/config/trash')}
+                  onPress={handleOpenTrash}
                   style={({ pressed }) => [
-                    styles.mediaTile,
-                    { backgroundColor: item.bg },
+                    styles.emptyTrashCard,
+                    { backgroundColor: theme.secondary },
                     pressed && styles.pressed,
                   ]}
                 >
-                  <AppIcon name="trash" size={22} color="rgba(255, 255, 255, 0.35)" />
-                  <Text style={styles.mediaTileSize}>{item.size}</Text>
-                  {item.extraCount && (
-                    <View style={styles.mediaTileOverlay}>
-                      <Text style={styles.mediaTileExtra}>{item.extraCount}</Text>
-                    </View>
-                  )}
+                  <AppIcon name="checkmark.circle" size={18} color={theme.primary} />
+                  <ThemedText style={[styles.emptyTrashText, { color: theme.textSecondary }]}>
+                    Nenhum item na lixeira no momento.
+                  </ThemedText>
                 </Pressable>
-              ))}
+              )}
             </View>
           </View>
-        </View>
 
-        {/* Seção: Pacientes por tamanho (como "Chats" em Untitled.jpg) */}
-        <View style={styles.sectionBlock}>
-          <View style={styles.patientsHeaderRow}>
-            <ThemedText type="smallBold" style={styles.sectionHeading}>
-              Pacientes ({patients.length > 0 ? patients.length : FALLBACK_PATIENTS.length})
-            </ThemedText>
+          {/* Seção: Pacientes por tamanho */}
+          <View style={styles.sectionBlock}>
+            <View style={styles.patientsHeaderRow}>
+              <ThemedText type="smallBold" style={styles.sectionHeading}>
+                Pacientes ({metrics.patients.length})
+              </ThemedText>
 
-            <Pressable
-              onPress={() => {
-                setIsSearching((prev) => !prev);
-                setSearchQuery('');
-              }}
-              hitSlop={8}
-              style={({ pressed }) => [
-                styles.searchToggleBtn,
-                { backgroundColor: theme.secondary },
-                pressed && styles.pressed,
-              ]}
-            >
-              <AppIcon
-                name={isSearching ? 'xmark' : 'magnifyingglass'}
-                size={16}
-                color={theme.primary}
-              />
-            </Pressable>
-          </View>
-
-          {isSearching && (
-            <View style={[styles.searchBox, { backgroundColor: theme.secondary }]}>
-              <AppIcon name="magnifyingglass" size={16} color={theme.primary} />
-              <TextInput
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                placeholder="Filtrar paciente..."
-                placeholderTextColor={theme.textSecondary}
-                style={[styles.searchInput, { color: theme.text }]}
-                autoFocus
-              />
-            </View>
-          )}
-
-          <View>
-            {patientStorageRows.map((row, index) => {
-              const radiusStyle = getSegmentedRadius(
-                index === 0,
-                index === patientStorageRows.length - 1
-              );
-
-              return (
-                <View
-                  key={row.id}
-                  style={index < patientStorageRows.length - 1 && styles.segmentedGap}
+              {metrics.patients.length > 0 && (
+                <Pressable
+                  onPress={() => {
+                    setIsSearching((prev) => !prev);
+                    setSearchQuery('');
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={isSearching ? 'Fechar busca de pacientes' : 'Buscar paciente'}
+                  style={({ pressed }) => [
+                    styles.searchToggleBtn,
+                    { backgroundColor: theme.secondary },
+                    pressed && styles.pressed,
+                  ]}
                 >
-                  <Pressable
-                    onPress={() => handleMockAction(`Armazenamento de ${row.name}`)}
-                    style={({ pressed }) => [
-                      styles.patientRow,
-                      radiusStyle,
-                      { backgroundColor: pressed ? theme.backgroundSelected : theme.secondary },
-                    ]}
-                  >
-                    <View style={[styles.patientAvatar, { backgroundColor: row.color }]}>
-                      <Text style={styles.patientInitial}>
-                        {row.name.trim().charAt(0).toUpperCase() || '?'}
-                      </Text>
-                    </View>
+                  <AppIcon
+                    name={isSearching ? 'xmark' : 'magnifyingglass'}
+                    size={16}
+                    color={theme.primary}
+                  />
+                </Pressable>
+              )}
+            </View>
 
-                    <ThemedText
-                      type="smallBold"
-                      style={[styles.patientName, { color: theme.personName }]}
-                      numberOfLines={1}
+            {isSearching && (
+              <View style={[styles.searchBox, { backgroundColor: theme.secondary }]}>
+                <AppIcon name="magnifyingglass" size={16} color={theme.primary} />
+                <TextInput
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder="Filtrar paciente..."
+                  placeholderTextColor={theme.textSecondary}
+                  style={[styles.searchInput, { color: theme.text }]}
+                  autoFocus
+                />
+              </View>
+            )}
+
+            {filteredPatients.length > 0 ? (
+              <View>
+                {filteredPatients.map((row, index) => {
+                  const radiusStyle = getSegmentedRadius(
+                    index === 0,
+                    index === filteredPatients.length - 1
+                  );
+                  const avatarColor = AVATAR_COLORS[row.id % AVATAR_COLORS.length];
+
+                  return (
+                    <View
+                      key={row.id}
+                      style={index < filteredPatients.length - 1 && styles.segmentedGap}
                     >
-                      {row.name}
-                    </ThemedText>
+                      <Pressable
+                        onPress={() =>
+                          router.push({
+                            pathname: '/patient/[id]',
+                            params: { id: String(row.id) },
+                          })
+                        }
+                        style={({ pressed }) => [
+                          styles.patientRow,
+                          radiusStyle,
+                          { backgroundColor: pressed ? theme.backgroundSelected : theme.secondary },
+                        ]}
+                      >
+                        {row.avatarUri ? (
+                          <Image
+                            source={{ uri: row.avatarUri }}
+                            style={styles.patientAvatarImage}
+                            contentFit="cover"
+                          />
+                        ) : (
+                          <View style={[styles.patientAvatar, { backgroundColor: avatarColor }]}>
+                            <Text style={styles.patientInitial}>
+                              {row.name.trim().charAt(0).toUpperCase() || '?'}
+                            </Text>
+                          </View>
+                        )}
 
-                    <ThemedText style={[styles.patientSize, { color: theme.textSecondary }]}>
-                      {row.size}
-                    </ThemedText>
-                  </Pressable>
-                </View>
-              );
-            })}
+                        <View style={styles.patientInfo}>
+                          <ThemedText
+                            type="smallBold"
+                            style={[styles.patientName, { color: theme.personName }]}
+                            numberOfLines={1}
+                          >
+                            {row.name}
+                          </ThemedText>
+                          <ThemedText
+                            style={[styles.patientMeta, { color: theme.textSecondary }]}
+                            numberOfLines={1}
+                          >
+                            {formatPatientCounts(row.albumCount, row.photoCount)}
+                          </ThemedText>
+                        </View>
+
+                        <ThemedText style={[styles.patientSize, { color: theme.textSecondary }]}>
+                          {formatBytes(row.totalBytes)}
+                        </ThemedText>
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : (
+              <View style={[styles.emptyPatientsCard, { backgroundColor: theme.secondary }]}>
+                <ThemedText style={[styles.emptyPatientsText, { color: theme.textSecondary }]}>
+                  {searchQuery.trim()
+                    ? 'Nenhum paciente encontrado com esse filtro.'
+                    : 'Nenhum paciente cadastrado ainda.'}
+                </ThemedText>
+              </View>
+            )}
           </View>
-        </View>
-      </ScrollView>
+        </ScrollView>
+      )}
     </ThemedView>
   );
 }
@@ -341,6 +529,16 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700',
     flex: 1,
+  },
+  loadingState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+    paddingHorizontal: 24,
+  },
+  loadingText: {
+    fontSize: 14,
   },
   contentContainer: {
     paddingHorizontal: 16,
@@ -389,11 +587,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   barSegmentApp: {
-    width: '12%',
     height: '100%',
   },
   barSegmentOther: {
-    width: '38%',
     height: '100%',
     backgroundColor: '#e09f3e',
   },
@@ -466,6 +662,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     position: 'relative',
   },
+  mediaTileImage: {
+    ...StyleSheet.absoluteFill,
+  },
+  mediaTileSpacer: {
+    flex: 1,
+  },
   mediaTileSize: {
     position: 'absolute',
     top: 6,
@@ -473,7 +675,7 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 10,
     fontWeight: '700',
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
     paddingHorizontal: 5,
     paddingVertical: 2,
     borderRadius: 6,
@@ -489,6 +691,18 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 18,
     fontWeight: '700',
+  },
+  emptyTrashCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 18,
+  },
+  emptyTrashText: {
+    fontSize: 13,
+    flex: 1,
   },
   patientsHeaderRow: {
     flexDirection: 'row',
@@ -532,19 +746,40 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  patientAvatarImage: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+  },
   patientInitial: {
     color: '#ffffff',
     fontSize: 16,
     fontWeight: '700',
   },
-  patientName: {
+  patientInfo: {
     flex: 1,
+    gap: 2,
+  },
+  patientName: {
     fontSize: 15,
+  },
+  patientMeta: {
+    fontSize: 12,
   },
   patientSize: {
     fontSize: 13,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
+  },
+  emptyPatientsCard: {
+    borderRadius: 18,
+    paddingVertical: 20,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+  },
+  emptyPatientsText: {
+    fontSize: 13,
+    textAlign: 'center',
   },
   pressed: {
     opacity: 0.72,
