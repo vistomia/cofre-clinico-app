@@ -3,12 +3,13 @@ import * as SecureStore from 'expo-secure-store';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { createTrashRepository } from '@/database';
+import { clearExportCache } from './share-photo';
 import { loadStorageMetrics } from './storage-metrics';
 import { resetTutorialStatus } from './tutorial';
 
 const PRIVATE_MEDIA_SUBDIRS = ['albuns/', 'avatares/', 'pacientes/', 'rascunhos/'] as const;
 
-const CACHE_SUBDIRS = ['exports/', 'Camera/', 'ImagePicker/'] as const;
+const CACHE_SUBDIRS = ['Camera/', 'ImagePicker/'] as const;
 
 const SECURE_STORE_KEYS = ['user_name', 'user_register', 'user_pin', 'use_biometrics'] as const;
 
@@ -150,6 +151,7 @@ export async function executeAppWipeout(db: SQLiteDatabase): Promise<void> {
   }
 
   // 6. Limpa cache temporário de exportações (fotos e PDFs) e capturas
+  await clearExportCache();
   if (FileSystem.cacheDirectory) {
     await Promise.allSettled(
       CACHE_SUBDIRS.map((subdir) =>

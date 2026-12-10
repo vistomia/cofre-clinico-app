@@ -1,3 +1,4 @@
+import { AppState, Platform, type NativeEventSubscription } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 
@@ -8,6 +9,30 @@ import {
   generateEncryptedClinicalPdf,
   type ClinicalPdfPhotoInput,
 } from './pdf-generator';
+import { stripImageMetadata } from './image-sanitizer';
+
+export const PDF_PASSWORD_MIN_LENGTH = 8;
+
+export interface PdfPasswordPolicyResult {
+  hasMinLength: boolean;
+  hasLetter: boolean;
+  hasNumber: boolean;
+  isValid: boolean;
+}
+
+export function evaluatePdfPassword(password: string): PdfPasswordPolicyResult {
+  const trimmed = password.trim();
+  const hasMinLength = trimmed.length >= PDF_PASSWORD_MIN_LENGTH;
+  const hasLetter = /[A-Za-z]/.test(trimmed);
+  const hasNumber = /[0-9]/.test(trimmed);
+
+  return {
+    hasMinLength,
+    hasLetter,
+    hasNumber,
+    isValid: hasMinLength && hasLetter && hasNumber,
+  };
+}
 
 export interface SharePhotoContext {
   albumName?: string | null;
@@ -16,6 +41,72 @@ export interface SharePhotoContext {
 }
 
 const EXPORT_CACHE_SUBDIR = 'exports/';
+const ANDROID_POST_SHARE_CLEANUP_DELAY_MS = 12_000;
+const ANDROID_LOCK_DURING_SHARE_DELAY_MS = 5_000;
+
+let activeShareOperations = 0;
+let pendingCleanupTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingAppStateSubscription: NativeEventSubscription | null = null;
+
+function cancelScheduledExportCacheCleanup(): void {
+  if (pendingCleanupTimer) {
+    clearTimeout(pendingCleanupTimer);
+    pendingCleanupTimer = null;
+  }
+  if (pendingAppStateSubscription) {
+    pendingAppStateSubscription.remove();
+    pendingAppStateSubscription = null;
+  }
+}
+
+export async function clearExportCache(): Promise<void> {
+  cancelScheduledExportCacheCleanup();
+  if (!FileSystem.cacheDirectory) return;
+  const exportDir = `${FileSystem.cacheDirectory}${EXPORT_CACHE_SUBDIR}`;
+  try {
+    const info = await FileSystem.getInfoAsync(exportDir);
+    if (info.exists) {
+      await FileSystem.deleteAsync(exportDir, { idempotent: true });
+    }
+  } catch {
+    // Falha ao limpar cache anterior não deve impedir o fluxo do aplicativo.
+  }
+}
+
+function scheduleExportCacheCleanup(delayMs = ANDROID_POST_SHARE_CLEANUP_DELAY_MS): void {
+  if (Platform.OS === 'ios') {
+    void clearExportCache();
+    return;
+  }
+
+  cancelScheduledExportCacheCleanup();
+
+  pendingCleanupTimer = setTimeout(() => {
+    if (activeShareOperations === 0) {
+      void clearExportCache();
+    }
+  }, delayMs);
+
+  pendingAppStateSubscription = AppState.addEventListener('change', (nextState) => {
+    if (nextState === 'active' && activeShareOperations === 0) {
+      void clearExportCache();
+    }
+  });
+}
+
+/**
+ * Limpa o cache de exportações quando o aplicativo é bloqueado.
+ * Se um compartilhamento estiver em andamento no Android, aguarda uma curta janela
+ * para que o aplicativo externo conclua a leitura da URI do FileProvider.
+ */
+export function clearExportCacheOnAppLock(): void {
+  if (activeShareOperations > 0 && Platform.OS === 'android') {
+    scheduleExportCacheCleanup(ANDROID_LOCK_DURING_SHARE_DELAY_MS);
+    return;
+  }
+
+  void clearExportCache();
+}
 
 function sanitizeFileSegment(value: string): string {
   return value
@@ -56,19 +147,6 @@ function resolveImageFormat(uri: string): { extension: string; mimeType: string;
   return { extension: 'jpg', mimeType: 'image/jpeg', uti: 'public.jpeg' };
 }
 
-async function clearPreviousExports(): Promise<void> {
-  if (!FileSystem.cacheDirectory) return;
-  const exportDir = `${FileSystem.cacheDirectory}${EXPORT_CACHE_SUBDIR}`;
-  try {
-    const info = await FileSystem.getInfoAsync(exportDir);
-    if (info.exists) {
-      await FileSystem.deleteAsync(exportDir, { idempotent: true });
-    }
-  } catch {
-    // Falha ao limpar cache anterior não deve impedir o compartilhamento.
-  }
-}
-
 async function prepareExportFile(
   photo: Photo,
   context?: SharePhotoContext
@@ -95,7 +173,17 @@ async function prepareExportFile(
   parts.push(String(photo.id));
 
   const targetUri = `${exportDir}${parts.join('_')}.${format.extension}`;
-  await FileSystem.copyAsync({ from: photo.uri, to: targetUri });
+  if (format.extension === 'jpg' || format.extension === 'png') {
+    const rawBase64 = await FileSystem.readAsStringAsync(photo.uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    const sanitizedBytes = stripImageMetadata(base64ToBytes(rawBase64));
+    await FileSystem.writeAsStringAsync(targetUri, bytesToBase64(sanitizedBytes), {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+  } else {
+    await FileSystem.copyAsync({ from: photo.uri, to: targetUri });
+  }
 
   return { uri: targetUri, mimeType: format.mimeType, uti: format.uti };
 }
@@ -109,18 +197,26 @@ export async function shareClinicalPhoto(
     throw new Error('O compartilhamento de imagens não está disponível neste dispositivo.');
   }
 
-  await clearPreviousExports();
-  const prepared = await prepareExportFile(photo, context);
+  activeShareOperations += 1;
+  try {
+    await clearExportCache();
+    const prepared = await prepareExportFile(photo, context);
 
-  const dialogTitle = context?.albumName
-    ? `Compartilhar imagem • ${context.albumName}`
-    : 'Compartilhar imagem clínica';
+    const dialogTitle = context?.albumName
+      ? `Compartilhar imagem • ${context.albumName}`
+      : 'Compartilhar imagem clínica';
 
-  await Sharing.shareAsync(prepared.uri, {
-    mimeType: prepared.mimeType,
-    UTI: prepared.uti,
-    dialogTitle,
-  });
+    await Sharing.shareAsync(prepared.uri, {
+      mimeType: prepared.mimeType,
+      UTI: prepared.uti,
+      dialogTitle,
+    });
+  } finally {
+    activeShareOperations = Math.max(0, activeShareOperations - 1);
+    if (activeShareOperations === 0) {
+      scheduleExportCacheCleanup();
+    }
+  }
 }
 
 export async function shareClinicalPhotos(
@@ -134,22 +230,30 @@ export async function shareClinicalPhotos(
     throw new Error('O compartilhamento de imagens não está disponível neste dispositivo.');
   }
 
-  await clearPreviousExports();
+  activeShareOperations += 1;
+  try {
+    await clearExportCache();
 
-  for (let index = 0; index < photos.length; index += 1) {
-    const photo = photos[index];
-    const prepared = await prepareExportFile(photo, context);
-    const progressLabel =
-      photos.length > 1 ? ` (${index + 1}/${photos.length})` : '';
-    const dialogTitle = context?.albumName
-      ? `Compartilhar imagem${progressLabel} • ${context.albumName}`
-      : `Compartilhar imagem clínica${progressLabel}`;
+    for (let index = 0; index < photos.length; index += 1) {
+      const photo = photos[index];
+      const prepared = await prepareExportFile(photo, context);
+      const progressLabel =
+        photos.length > 1 ? ` (${index + 1}/${photos.length})` : '';
+      const dialogTitle = context?.albumName
+        ? `Compartilhar imagem${progressLabel} • ${context.albumName}`
+        : `Compartilhar imagem clínica${progressLabel}`;
 
-    await Sharing.shareAsync(prepared.uri, {
-      mimeType: prepared.mimeType,
-      UTI: prepared.uti,
-      dialogTitle,
-    });
+      await Sharing.shareAsync(prepared.uri, {
+        mimeType: prepared.mimeType,
+        UTI: prepared.uti,
+        dialogTitle,
+      });
+    }
+  } finally {
+    activeShareOperations = Math.max(0, activeShareOperations - 1);
+    if (activeShareOperations === 0) {
+      scheduleExportCacheCleanup();
+    }
   }
 }
 
@@ -180,6 +284,13 @@ export async function shareClinicalPhotosAsProtectedPdf(
     throw new Error('Selecione ao menos uma foto para gerar o PDF.');
   }
 
+  const passwordPolicy = evaluatePdfPassword(password);
+  if (!passwordPolicy.isValid) {
+    throw new Error(
+      `A senha do PDF deve ter no mínimo ${PDF_PASSWORD_MIN_LENGTH} caracteres, incluindo letras e números.`
+    );
+  }
+
   const isAvailable = await Sharing.isAvailableAsync();
   if (!isAvailable) {
     throw new Error('O compartilhamento de arquivos não está disponível neste dispositivo.');
@@ -207,7 +318,7 @@ export async function shareClinicalPhotosAsProtectedPdf(
 
     pdfPhotos.push({
       id: photo.id,
-      jpegBytes: base64ToBytes(base64Data),
+      jpegBytes: stripImageMetadata(base64ToBytes(base64Data)),
       createdAtLabel: formatPtBrTimestamp(photo.createdAt),
       description: photo.description,
       woundSize: photo.woundSize,
@@ -230,31 +341,39 @@ export async function shareClinicalPhotosAsProtectedPdf(
     photos: pdfPhotos,
   });
 
-  await clearPreviousExports();
-  const exportDir = `${FileSystem.cacheDirectory}${EXPORT_CACHE_SUBDIR}`;
-  await FileSystem.makeDirectoryAsync(exportDir, { intermediates: true });
+  activeShareOperations += 1;
+  try {
+    await clearExportCache();
+    const exportDir = `${FileSystem.cacheDirectory}${EXPORT_CACHE_SUBDIR}`;
+    await FileSystem.makeDirectoryAsync(exportDir, { intermediates: true });
 
-  const parts = ['cofre_clinico'];
-  const albumSlug = context?.albumName ? sanitizeFileSegment(context.albumName) : '';
-  if (albumSlug) {
-    parts.push(albumSlug);
+    const parts = ['cofre_clinico'];
+    const albumSlug = context?.albumName ? sanitizeFileSegment(context.albumName) : '';
+    if (albumSlug) {
+      parts.push(albumSlug);
+    }
+    const now = new Date();
+    const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+    parts.push(datePart);
+
+    const targetUri = `${exportDir}${parts.join('_')}.pdf`;
+    await FileSystem.writeAsStringAsync(targetUri, bytesToBase64(pdfBytes), {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+
+    const dialogTitle = context?.albumName
+      ? `Compartilhar PDF protegido • ${context.albumName}`
+      : 'Compartilhar PDF protegido por senha';
+
+    await Sharing.shareAsync(targetUri, {
+      mimeType: 'application/pdf',
+      UTI: 'com.adobe.pdf',
+      dialogTitle,
+    });
+  } finally {
+    activeShareOperations = Math.max(0, activeShareOperations - 1);
+    if (activeShareOperations === 0) {
+      scheduleExportCacheCleanup();
+    }
   }
-  const now = new Date();
-  const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-  parts.push(datePart);
-
-  const targetUri = `${exportDir}${parts.join('_')}.pdf`;
-  await FileSystem.writeAsStringAsync(targetUri, bytesToBase64(pdfBytes), {
-    encoding: FileSystem.EncodingType.Base64,
-  });
-
-  const dialogTitle = context?.albumName
-    ? `Compartilhar PDF protegido • ${context.albumName}`
-    : 'Compartilhar PDF protegido por senha';
-
-  await Sharing.shareAsync(targetUri, {
-    mimeType: 'application/pdf',
-    UTI: 'com.adobe.pdf',
-    dialogTitle,
-  });
 }

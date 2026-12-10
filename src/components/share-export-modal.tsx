@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppPalette, Spacing } from '@/constants/theme';
+import { evaluatePdfPassword, PDF_PASSWORD_MIN_LENGTH } from '@/services/share-photo';
 
 export type ShareExportInitialStep = 'choose' | 'pdf';
 
@@ -27,8 +28,6 @@ export interface ShareExportModalProps {
   onShareImages: () => void;
   onShareProtectedPdf: (password: string) => void;
 }
-
-const MIN_PASSWORD_LENGTH = 4;
 
 interface ShareExportModalContentProps {
   photoCount: number;
@@ -54,9 +53,9 @@ function ShareExportModalContent({
   const [showPassword, setShowPassword] = useState(false);
 
   const trimmedPassword = password.trim();
-  const hasMinLength = trimmedPassword.length >= MIN_PASSWORD_LENGTH;
+  const passwordPolicy = evaluatePdfPassword(password);
   const passwordsMatch = password.length > 0 && password === confirmPassword;
-  const canSubmitPdf = hasMinLength && passwordsMatch && !isWorking;
+  const canSubmitPdf = passwordPolicy.isValid && passwordsMatch && !isWorking;
 
   const isSingular = photoCount <= 1;
   const chooseTitle = isSingular ? 'Compartilhar imagem' : `Compartilhar ${photoCount} imagens`;
@@ -168,8 +167,8 @@ function ShareExportModalContent({
                     </Text>
                     <Text style={styles.optionDescription}>
                       {isSingular
-                        ? 'Compartilha o arquivo de imagem diretamente com outro aplicativo.'
-                        : `Compartilha as ${photoCount} imagens selecionadas com outro aplicativo.`}
+                        ? 'Compartilha a imagem sem metadados EXIF/GPS diretamente com outro aplicativo.'
+                        : `Compartilha as ${photoCount} imagens sem metadados EXIF/GPS com outro aplicativo.`}
                     </Text>
                   </View>
 
@@ -195,8 +194,10 @@ function ShareExportModalContent({
                 <View style={styles.fieldGroup}>
                   <View style={styles.fieldLabelRow}>
                     <Text style={styles.fieldLabel}>Senha do PDF</Text>
-                    {password.length > 0 && !hasMinLength && (
-                      <Text style={styles.statusError}>Mínimo {MIN_PASSWORD_LENGTH} caracteres</Text>
+                    {password.length > 0 && (
+                      <Text style={passwordPolicy.isValid ? styles.statusSuccess : styles.statusError}>
+                        {passwordPolicy.isValid ? 'Senha forte' : 'Senha incompleta'}
+                      </Text>
                     )}
                   </View>
 
@@ -204,7 +205,7 @@ function ShareExportModalContent({
                     <TextInput
                       value={password}
                       onChangeText={setPassword}
-                      placeholder="Digite uma senha (mín. 4 caracteres)"
+                      placeholder={`Mín. ${PDF_PASSWORD_MIN_LENGTH} caracteres (letras e números)`}
                       placeholderTextColor="#7a9390"
                       secureTextEntry={!showPassword}
                       autoCapitalize="none"
@@ -226,6 +227,71 @@ function ShareExportModalContent({
                         color={AppPalette.primary}
                       />
                     </Pressable>
+                  </View>
+
+                  <View style={styles.policyRow}>
+                    <View
+                      style={[
+                        styles.policyChip,
+                        passwordPolicy.hasMinLength && styles.policyChipOk,
+                      ]}
+                    >
+                      <AppIcon
+                        name={passwordPolicy.hasMinLength ? 'checkmark.circle' : 'info.circle'}
+                        size={12}
+                        color={passwordPolicy.hasMinLength ? AppPalette.primary : AppPalette.textSecondary}
+                      />
+                      <Text
+                        style={[
+                          styles.policyChipText,
+                          passwordPolicy.hasMinLength && styles.policyChipTextOk,
+                        ]}
+                      >
+                        Mín. {PDF_PASSWORD_MIN_LENGTH} caracteres
+                      </Text>
+                    </View>
+
+                    <View
+                      style={[
+                        styles.policyChip,
+                        passwordPolicy.hasLetter && styles.policyChipOk,
+                      ]}
+                    >
+                      <AppIcon
+                        name={passwordPolicy.hasLetter ? 'checkmark.circle' : 'info.circle'}
+                        size={12}
+                        color={passwordPolicy.hasLetter ? AppPalette.primary : AppPalette.textSecondary}
+                      />
+                      <Text
+                        style={[
+                          styles.policyChipText,
+                          passwordPolicy.hasLetter && styles.policyChipTextOk,
+                        ]}
+                      >
+                        Letras
+                      </Text>
+                    </View>
+
+                    <View
+                      style={[
+                        styles.policyChip,
+                        passwordPolicy.hasNumber && styles.policyChipOk,
+                      ]}
+                    >
+                      <AppIcon
+                        name={passwordPolicy.hasNumber ? 'checkmark.circle' : 'info.circle'}
+                        size={12}
+                        color={passwordPolicy.hasNumber ? AppPalette.primary : AppPalette.textSecondary}
+                      />
+                      <Text
+                        style={[
+                          styles.policyChipText,
+                          passwordPolicy.hasNumber && styles.policyChipTextOk,
+                        ]}
+                      >
+                        Números
+                      </Text>
+                    </View>
                   </View>
                 </View>
 
@@ -491,6 +557,32 @@ const styles = StyleSheet.create({
   eyeButton: {
     paddingLeft: 8,
     paddingVertical: 6,
+  },
+  policyRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+  },
+  policyChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+    backgroundColor: 'rgba(3, 98, 89, 0.06)',
+  },
+  policyChipOk: {
+    backgroundColor: AppPalette.secondary,
+  },
+  policyChipText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: AppPalette.textSecondary,
+  },
+  policyChipTextOk: {
+    color: AppPalette.primary,
   },
   submitButton: {
     marginTop: 4,
