@@ -22,6 +22,7 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
   const appStateRef = useRef<AppStateStatus>(getCurrentAppState());
   const isLockedRef = useRef(isLocked);
   const isAuthenticatingRef = useRef(false);
+  const shouldAutoPromptOnActiveRef = useRef(false);
   const inactivityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -36,9 +37,12 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
   }, []);
 
   const authenticateToUnlock = useCallback(async (): Promise<boolean> => {
+    const currentAppState = getCurrentAppState();
+    appStateRef.current = currentAppState;
+
     if (
       !isLockedRef.current ||
-      appStateRef.current !== 'active' ||
+      currentAppState !== 'active' ||
       isAuthenticatingRef.current
     ) {
       return false;
@@ -50,10 +54,17 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
 
     try {
       const biometricsEnabled = await SecureStore.getItemAsync('use_biometrics');
+      if (biometricsEnabled === 'false') {
+        setAuthenticationError(
+          'A biometria está desativada neste dispositivo. Entre com seu PIN para continuar.'
+        );
+        return false;
+      }
+
       const hasHardware = await LocalAuthentication.hasHardwareAsync();
       const isEnrolled = await LocalAuthentication.isEnrolledAsync();
 
-      if (biometricsEnabled !== 'true' || !hasHardware || !isEnrolled) {
+      if (!hasHardware || !isEnrolled) {
         setAuthenticationError(
           'A biometria está indisponível neste dispositivo. Entre com seu PIN para continuar.'
         );
@@ -62,16 +73,23 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
 
       const result = await LocalAuthentication.authenticateAsync({
         promptMessage: 'Desbloquear Cofre Clínico',
-        disableDeviceFallback: true,
+        fallbackLabel: 'Usar PIN',
         cancelLabel: 'Cancelar',
       });
 
       if (!result.success) {
-        setAuthenticationError('Não foi possível validar a biometria. Tente novamente ou use seu PIN.');
+        setAuthenticationError(
+          result.error === 'user_cancel' ||
+            result.error === 'system_cancel' ||
+            result.error === 'app_cancel'
+            ? 'Autenticação cancelada. Tente novamente ou use seu PIN.'
+            : 'Não foi possível validar a biometria. Tente novamente ou use seu PIN.'
+        );
         return false;
       }
 
       isLockedRef.current = false;
+      shouldAutoPromptOnActiveRef.current = false;
       unlock();
       return true;
     } catch (error) {
@@ -104,6 +122,7 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
 
     if (!enabled) {
       appStateRef.current = getCurrentAppState();
+      shouldAutoPromptOnActiveRef.current = false;
       return clearInactivityTimer;
     }
 
@@ -113,8 +132,9 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
 
       if (nextState !== 'active') {
         clearInactivityTimer();
-        if (wasActive) {
+        if (nextState === 'background' || (wasActive && !isAuthenticatingRef.current)) {
           isLockedRef.current = true;
+          shouldAutoPromptOnActiveRef.current = true;
           setAuthenticationError(null);
           lock();
         }
@@ -122,7 +142,10 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
       }
 
       if (isLockedRef.current) {
-        void authenticateToUnlock();
+        if (shouldAutoPromptOnActiveRef.current) {
+          shouldAutoPromptOnActiveRef.current = false;
+          void authenticateToUnlock();
+        }
       } else {
         resetInactivityTimer();
       }
@@ -132,6 +155,7 @@ export function useAppLock({ enabled }: UseAppLockOptions) {
 
     if (isLocked) {
       if (appStateRef.current === 'active') {
+        shouldAutoPromptOnActiveRef.current = false;
         void authenticateToUnlock();
       }
     } else {

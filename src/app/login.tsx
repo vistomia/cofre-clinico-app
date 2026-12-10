@@ -73,6 +73,7 @@ export default function LoginScreen() {
       });
 
       if (resultado.success) {
+        await SecureStore.setItemAsync('use_biometrics', 'true').catch(() => undefined);
         login();
         router.replace('/(tabs)');
       }

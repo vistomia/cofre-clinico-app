@@ -68,7 +68,7 @@ function RootStack() {
         const temHardware = await LocalAuthentication.hasHardwareAsync();
         const temBiometriaCadastrada = await LocalAuthentication.isEnrolledAsync();
 
-        if (pinGuardado && biometriaAtivada === 'true' && temHardware && temBiometriaCadastrada) {
+        if (pinGuardado && biometriaAtivada !== 'false' && temHardware && temBiometriaCadastrada) {
           const resultado = await LocalAuthentication.authenticateAsync({
             promptMessage: 'Desbloquear Cofre Clínico',
             fallbackLabel: 'Usar PIN',

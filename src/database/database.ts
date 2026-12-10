@@ -5,18 +5,26 @@ import { runMigrations } from './migrations';
 export const DATABASE_NAME = 'cofre_clinico.db';
 
 let databasePromise: Promise<SQLiteDatabase> | null = null;
+let initQueue: Promise<void> = Promise.resolve();
 
 /**
  * Configura PRAGMAs e executa as migrações pendentes.
  * Pode ser passada diretamente para o `onInit` do `<SQLiteProvider>`.
  */
-export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
-  await db.execAsync(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
-  `);
+export function initializeDatabase(db: SQLiteDatabase): Promise<void> {
+  const nextInit = initQueue
+    .catch(() => undefined)
+    .then(async () => {
+      await db.execAsync(`
+        PRAGMA journal_mode = WAL;
+        PRAGMA foreign_keys = ON;
+      `);
 
-  await runMigrations(db);
+      await runMigrations(db);
+    });
+
+  initQueue = nextInit;
+  return nextInit;
 }
 
 /**
@@ -28,7 +36,10 @@ export function getDatabase(): Promise<SQLiteDatabase> {
       const db = await openDatabaseAsync(DATABASE_NAME);
       await initializeDatabase(db);
       return db;
-    })();
+    })().catch((error) => {
+      databasePromise = null;
+      throw error;
+    });
   }
 
   return databasePromise;
